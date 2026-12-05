@@ -1,0 +1,241 @@
+# paintbynumbers
+
+Turn any photo into a printable paint-by-numbers template — outlines, numbers,
+a color legend, and a painted preview. No account, no upload, no subscription.
+Runs on your own machine. MIT licensed.
+
+```bash
+python pbn.py beach.jpg --preset standard --size 16x20
+```
+
+It prints a one-line summary, e.g. `24 colors, 101 numbered regions -> out/
+(16x20in @ 150dpi)`. The region count depends entirely on the photo — a busy
+landscape gives hundreds, a simple subject on a plain background gives far fewer.
+
+You get five files in `out/`:
+
+| File | What it's for |
+|---|---|
+| `*_template.png` | the line art you print and paint on |
+| `*_template.pdf` | same thing, sized for a print shop |
+| `*_preview.png` | the finished look — keep it next to you while painting |
+| `*_legend.png` | numbered swatches with hex codes |
+| `*_palette.csv` | the same palette as data, for color-matching apps |
+
+---
+
+## Install
+
+Needs Python 3.10+.
+
+```bash
+git clone https://github.com/olagon/paintbynumbers.git
+```
+
+```bash
+cd paintbynumbers && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+```
+
+```bash
+.venv/bin/python pbn.py your-photo.jpg
+```
+
+Check it works:
+
+```bash
+.venv/bin/python test_pbn.py
+```
+
+---
+
+## Options
+
+| Flag | Default | Notes |
+|---|---|---|
+| `--preset` | `standard` | `simple` (12 colors), `standard` (24), `advanced` (40) |
+| `--colors N` | — | override the preset, 2–255 |
+| `--size WxH` | `11x14` | canvas size in inches; the photo is cropped to this ratio |
+| `--dpi N` | `150` | 150 for home printing, 300 for a print shop |
+| `--smooth N` | `3` | higher = less fiddly detail; try 5–7 for busy photos |
+| `--line-width N` | scales with dpi | outline thickness in pixels |
+| `-o DIR` | `out` | output folder |
+
+### Which preset?
+
+- **simple** — kids, a first painting, a weekend. Big flat shapes, 12 paints, no mixing.
+- **standard** — the sweet spot. Looks like a kit you'd buy. A few evenings.
+- **advanced** — portraits, detailed landscapes. 40 colors means you'll be mixing. Days of work.
+
+### Getting a good result
+
+The photo matters more than any flag. What works:
+
+- **Strong light and shadow.** Flat, evenly lit photos posterize into mush.
+- **A simple background.** Busy backgrounds eat your color budget. Crop tight or blur the background first.
+- **One clear subject**, large in the frame.
+- **High resolution** — 2000px on the long side or better.
+
+Faces are the hard case. Skin needs 5–8 of your colors just for the gradients,
+so use `--preset advanced` for portraits, or crop to head-and-shoulders so the
+face gets more of the palette.
+
+If the output looks too fussy, raise `--smooth`. If it looks too blobby, lower
+it or add colors. Run it three or four times — it takes seconds.
+
+---
+
+## Getting it onto canvas
+
+Three routes, cheapest to easiest.
+
+### Route A — print the template directly onto canvas (easiest, ~$30–70)
+
+Upload `*_template.pdf` to any canvas printing service and order it as a
+stretched canvas print.
+
+**The one thing that will ruin this:** most canvas printers apply a protective
+laminate or varnish coat by default. Acrylic paint beads up and peels off a
+coated canvas. **Ask for an uncoated / unvarnished / unsealed print.** If the
+service has no way to specify that, use Route B instead.
+
+Also ask for matte, and tell them not to color-correct or "enhance" — you want
+the grey lines exactly as sent.
+
+Local sign shops and print shops will often do this cheaper than the online
+services, and you can actually ask them about the coating.
+
+### Route B — print on paper, transfer to blank canvas (cheapest, best for painting)
+
+This is what I'd do. A blank stretched canvas takes acrylic properly, and
+transfer supplies cost a few dollars.
+
+Print `*_template.png` at full size. A 16x20 won't fit on letter paper, so tile
+it: in Acrobat Reader choose **Print → Poster**, set tile scale to 100%, print,
+and tape the sheets together.
+
+**B1. Graphite transfer paper — recommended.**
+
+1. Tape a sheet of graphite transfer paper to the canvas, graphite side down.
+2. Tape the printout on top, face up.
+3. Trace every line with a ballpoint pen or an embossing stylus. Firm pressure.
+4. Slide a piece of cardboard behind the canvas first so it doesn't flex away
+   from the pen.
+5. Lift and write the numbers in by hand, using the printout as your map.
+
+Cheap, accurate, and the graphite lines disappear under the first coat of paint.
+Budget an hour or two of tracing for a 16x20.
+
+**B2. Projector — best for large canvases.**
+
+Prop a mini projector on a stack of books, project the template onto the canvas
+in a dark room, and trace with a 2H pencil. Far faster than tracing by hand on
+anything 16x20 or bigger, and no distortion if you square up the projector.
+A phone-sized projector is enough — you're projecting black lines on white.
+
+**B3. Grid method — free, no equipment.**
+
+Draw a grid on the printout, draw the same grid proportionally on the canvas in
+light pencil, and copy square by square. Slow, but it costs nothing and it's how
+this was done before projectors.
+
+**B4. Iron-on transfer paper — asked about often, don't do it.**
+
+T-shirt transfer paper does bond to canvas under an iron, but it deposits a thin
+plastic polymer film. Acrylic paint doesn't adhere well to that film — it will
+crack and peel later. You also have to mirror the image, and the numbers come out
+backwards if you forget. Use graphite transfer paper instead; it's cheaper and it
+leaves nothing behind.
+
+(Laser toner transfer with a blender pen is the "iron-style" method that actually
+works on paper, but it's inconsistent on canvas texture. Still not worth it.)
+
+### Route C — print at home on canvas sheets (small pieces only)
+
+Inkjet-printable canvas sheets go through a normal printer and give you a real
+canvas surface. The catch is size: they come in 8.5x11, so you're limited to
+small pieces unless you print panels and mount them.
+
+Use `--size 8x10 --dpi 300` and let your printer handle the margins.
+
+---
+
+## Supplies
+
+Everything below is an Amazon search link so it never goes dead. Swap in your own
+picks once you've tried a few brands.
+
+### The essentials
+
+- [Blank stretched canvas, multipack](https://www.amazon.com/s?k=blank+stretched+canvas+16x20+multipack&tag=YOURTAG-20)
+- [Acrylic paint set, 24 colors](https://www.amazon.com/s?k=acrylic+paint+set+24+colors&tag=YOURTAG-20) — covers `simple` and most of `standard`
+- [Acrylic paint set, 48+ colors](https://www.amazon.com/s?k=acrylic+paint+set+48+colors&tag=YOURTAG-20) — for `advanced`, less mixing
+- [Detail brush set](https://www.amazon.com/s?k=fine+detail+paint+brush+set+miniature&tag=YOURTAG-20) — you want sizes 0, 1 and 2 round, plus a small flat
+- [Graphite transfer paper](https://www.amazon.com/s?k=graphite+transfer+paper+tracing&tag=YOURTAG-20) — for Route B1
+- [Paint palette tray](https://www.amazon.com/s?k=paint+palette+tray+with+lid&tag=YOURTAG-20) — get one with a lid, acrylic dries fast
+
+### Nice to have
+
+- [Mini projector](https://www.amazon.com/s?k=mini+projector+for+tracing+art&tag=YOURTAG-20) — for Route B2
+- [Inkjet printable canvas sheets](https://www.amazon.com/s?k=inkjet+printable+canvas+sheets+8.5x11&tag=YOURTAG-20) — for Route C
+- [Embossing stylus set](https://www.amazon.com/s?k=embossing+stylus+set+tracing&tag=YOURTAG-20) — easier on the hand than a ballpoint
+- [Tabletop easel](https://www.amazon.com/s?k=tabletop+wooden+easel+painting&tag=YOURTAG-20)
+- [Acrylic varnish spray](https://www.amazon.com/s?k=acrylic+varnish+spray+matte+painting&tag=YOURTAG-20) — seal it when you're done
+- [Brush cleaner and holder](https://www.amazon.com/s?k=paint+brush+cleaner+rinse+cup&tag=YOURTAG-20)
+
+### Matching paint to the numbers
+
+`*_palette.csv` gives you the exact hex for every color. Three ways to use it:
+
+1. **Buy a big set** and eyeball the closest match. Fine for `simple` and
+   `standard` — nobody is holding a colorimeter to your painting.
+2. **Mix from primaries.** A good titanium white, a warm and cool version of each
+   primary, plus burnt umber, will mix almost anything in the CSV.
+3. **Match in-store.** Open the legend PNG on your phone at the craft store and
+   hold it against the paint caps. Surprisingly effective.
+
+---
+
+## Affiliate links
+
+The Amazon links above use the placeholder tag `YOURTAG-20`. If you fork this and
+want them pointed at your own Amazon Associates account, swap it in one command:
+
+```bash
+sed -i '' 's/YOURTAG-20/your-tag-20/g' README.md
+```
+
+(Drop the `''` on Linux.) There's exactly one placeholder string and it appears
+nowhere in the code — the tool itself has no network access and no tracking.
+
+---
+
+## How it works
+
+1. Crop to the canvas aspect ratio, downscale to 1400px for analysis.
+2. Median filter to kill sensor noise and texture that would fragment regions.
+3. Convert sRGB to CIE L\*a\*b\*, then k-means in Lab space. Clustering in Lab
+   groups colors the way an eye does rather than the way a monitor does — this is
+   the single biggest quality difference versus naive RGB quantization.
+4. Merge every connected region below the minimum area into its most common
+   neighbour, repeatedly. Without this you get thousands of three-pixel islands
+   and an unpaintable template.
+5. Place each number at the region's most interior point (the peak of a distance
+   transform), sized to fit inside the region.
+6. Upscale the label map to print resolution and draw the outlines.
+
+About 230 lines in [`pbn.py`](pbn.py). No ML models, no API calls, no uploads.
+
+### Known limits
+
+- Regions too small to hold a legible number are left blank. Paint them from the
+  preview, or raise `--smooth`.
+- Outlines are upscaled from the 1400px working image, so they have faint stair
+  steps. Invisible at 150dpi and above.
+- No SVG output yet — vector outlines would need contour tracing.
+
+---
+
+## License
+
+MIT. See [LICENSE](LICENSE). Do whatever you want with it, including selling kits
+made with it.

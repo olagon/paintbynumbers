@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""
+pbn.py - turn a photo into a paint-by-numbers template.
+
+Outputs a printable outline template with numbers, a color preview, a paint
+legend, and a CSV palette. MIT licensed.
+
+    python pbn.py photo.jpg --preset standard --size 11x14
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+from scipy import ndimage
+from scipy.cluster.vq import kmeans2, vq
+
+# difficulty -> (number of colors, smallest region as a fraction of the image)
+PRESETS = {
+    "simple": (12, 0.0020),
+    "standard": (24, 0.0008),
+    "advanced": (40, 0.0003),
+}
+
+WORK_PX = 1400  # longest side used for segmentation; output is upscaled from this
+FONT_PATHS = [
+    "/System/Library/Fonts/Supplemental/Arial.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "C:\\Windows\\Fonts\\arial.ttf",
+]
+
+
+def font(size: int) -> ImageFont.ImageFont:
+    for p in FONT_PATHS:
+        if Path(p).exists():
+            return ImageFont.truetype(p, size)
+    return ImageFont.load_default(size=size)
+
+
+def rgb_to_lab(rgb: np.ndarray) -> np.ndarray:
+    """sRGB floats in 0..1 -> CIE L*a*b* (D65).
+
+    Clustering in Lab groups colors the way an eye does rather than the way a
+    monitor does, which is the single biggest quality win in this pipeline.
+    """
+    lin = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    m = np.array([[0.4124564, 0.3575761, 0.1804375],
+                  [0.2126729, 0.7151522, 0.0721750],
+                  [0.0193339, 0.1191920, 0.9503041]])
+    xyz = lin @ m.T / np.array([0.95047, 1.0, 1.08883])
+    d = 6 / 29
+    f = np.where(xyz > d ** 3, np.cbrt(xyz), xyz / (3 * d * d) + 4 / 29)
+    return np.stack([116 * f[..., 1] - 16,
+                     500 * (f[..., 0] - f[..., 1]),
+                     200 * (f[..., 1] - f[..., 2])], axis=-1)
+
+
+def quantize(img: Image.Image, k: int, seed: int = 0):
+    """Reduce to k colors. Returns (label map, palette as uint8 RGB)."""
+    rgb = np.asarray(img, np.float32) / 255.0
+    lab = rgb_to_lab(rgb).reshape(-1, 3)
+
+    sample = lab if len(lab) <= 60000 else lab[np.random.default_rng(seed).choice(len(lab), 60000, replace=False)]
+    centers, _ = kmeans2(sample, k, minit="++", iter=40, seed=seed, missing="warn")
+    centers = centers[~np.isnan(centers).any(axis=1)]
+
+    labels, _ = vq(lab, centers)
+    flat = rgb.reshape(-1, 3)
+    # Average the real pixels in each cluster rather than inverting the Lab
+    # centroid: it lands closer to a paint you can actually mix.
+    palette = np.stack([flat[labels == i].mean(axis=0) if (labels == i).any() else centers[i][:3] * 0
+                        for i in range(len(centers))])
+    return labels.reshape(rgb.shape[:2]).astype(np.int32), np.clip(palette * 255, 0, 255).astype(np.uint8)
+
+
+def components(labels: np.ndarray, k: int):
+    """Label every connected single-color region across the whole map."""
+    comp = np.zeros(labels.shape, np.int32)
+    n = 0
+    for i in range(k):
+        c, cnt = ndimage.label(labels == i)
+        comp[c > 0] = c[c > 0] + n
+        n += cnt
+    return comp, n
+
+
+def merge_small(labels: np.ndarray, k: int, min_area: int, passes: int = 4) -> np.ndarray:
+    """Absorb regions too small to paint into their most common neighbour.
+
+    Without this you get thousands of three-pixel islands and an unpaintable
+    template. Smallest first, repeated, because merging creates new neighbours.
+    """
+    for _ in range(passes):
+        comp, n = components(labels, k)
+        if not n:
+            break
+        sizes = np.bincount(comp.ravel(), minlength=n + 1)
+        small = sorted((i for i in range(1, n + 1) if sizes[i] < min_area), key=lambda i: sizes[i])
+        if not small:
+            break
+        boxes = ndimage.find_objects(comp)
+        for i in small:
+            box = boxes[i - 1]
+            if box is None:
+                continue
+            sl = tuple(slice(max(0, s.start - 1), min(d, s.stop + 1))
+                       for s, d in zip(box, labels.shape))
+            mask = comp[sl] == i
+            neighbours = labels[sl][ndimage.binary_dilation(mask) & ~mask]
+            if neighbours.size:
+                labels[sl][mask] = np.bincount(neighbours).argmax()
+    return labels
+
+
+def marks(labels: np.ndarray, k: int, min_area: int):
+    """Where to print each number: the most interior point of each region."""
+    comp, n = components(labels, k)
+    boxes = ndimage.find_objects(comp)
+    out = []
+    for i in range(1, n + 1):
+        box = boxes[i - 1]
+        if box is None:
+            continue
+        mask = comp[box] == i
+        if mask.sum() < min_area * 0.5:
+            continue
+        dist = ndimage.distance_transform_edt(np.pad(mask, 1))
+        y, x = np.unravel_index(dist.argmax(), dist.shape)
+        out.append((x - 1 + box[1].start, y - 1 + box[0].start,
+                    int(labels[box][mask][0]), float(dist.max())))
+    return out
+
+
+def render(labels, palette, spots, out_size, line_width):
+    """Upscale the label map to print size and draw the template + preview."""
+    w, h = out_size
+    big = np.asarray(Image.fromarray(labels.astype(np.uint8)).resize((w, h), Image.NEAREST))
+
+    edges = np.zeros((h, w), bool)
+    edges[:-1] |= big[:-1] != big[1:]
+    edges[:, :-1] |= big[:, :-1] != big[:, 1:]
+    if line_width > 1:
+        edges = ndimage.binary_dilation(edges, np.ones((line_width, line_width), bool))
+
+    template = np.full((h, w, 3), 255, np.uint8)
+    template[edges] = 40
+    template = Image.fromarray(template)
+
+    scale = w / labels.shape[1]
+    draw = ImageDraw.Draw(template)
+    for x, y, idx, dist in spots:
+        size = int(np.clip(dist * scale * 1.1, 0, 64))
+        if size < 9:
+            continue
+        draw.text((x * scale, y * scale), str(idx + 1), font=font(size),
+                  fill=(90, 90, 90), anchor="mm")
+
+    preview = Image.fromarray(palette[big])
+    return template, preview
+
+
+def legend(palette, size=110, cols=6):
+    rows = -(-len(palette) // cols)
+    img = Image.new("RGB", (cols * size, rows * size + 36), "white")
+    d = ImageDraw.Draw(img)
+    d.text((8, 10), f"Paint legend - {len(palette)} colors", font=font(20), fill="black")
+    for i, c in enumerate(palette):
+        x, y = (i % cols) * size, (i // cols) * size + 36
+        d.rectangle([x + 8, y + 8, x + size - 8, y + size - 34], fill=tuple(int(v) for v in c), outline="black")
+        d.text((x + 10, y + size - 30), f"{i + 1}  #{c[0]:02X}{c[1]:02X}{c[2]:02X}", font=font(15), fill="black")
+    return img
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description="Turn a photo into a paint-by-numbers template.")
+    p.add_argument("photo", type=Path)
+    p.add_argument("-o", "--out", type=Path, default=Path("out"))
+    p.add_argument("--preset", choices=PRESETS, default="standard",
+                   help="simple=12 colors, standard=24, advanced=40")
+    p.add_argument("--colors", type=int, help="override the preset color count (2-255)")
+    p.add_argument("--size", default="11x14", help="canvas size in inches, e.g. 11x14")
+    p.add_argument("--dpi", type=int, default=150, help="150 for home printing, 300 for a print shop")
+    p.add_argument("--smooth", type=int, default=3, help="median filter radius; raise to simplify detail")
+    p.add_argument("--line-width", type=int, help="outline thickness in pixels (default scales with --dpi)")
+    p.add_argument("--seed", type=int, default=0)
+    a = p.parse_args(argv)
+
+    colors, area_frac = PRESETS[a.preset]
+    if a.colors:
+        colors = max(2, min(255, a.colors))
+
+    try:
+        in_w, in_h = (float(v) for v in a.size.lower().split("x"))
+    except ValueError:
+        p.error("--size must look like 11x14")
+
+    img = ImageOps.exif_transpose(Image.open(a.photo)).convert("RGB")
+    # Crop to the canvas aspect ratio so nothing is squashed.
+    img = ImageOps.fit(img, (round(in_w * 100), round(in_h * 100)), Image.LANCZOS)
+    work = img.copy()
+    work.thumbnail((WORK_PX, WORK_PX), Image.LANCZOS)
+    if a.smooth > 1:
+        work = work.filter(ImageFilter.MedianFilter(a.smooth * 2 + 1))
+
+    labels, palette = quantize(work, colors, a.seed)
+    min_area = max(16, int(labels.size * area_frac))
+    labels = merge_small(labels, len(palette), min_area)
+
+    out_size = (round(in_w * a.dpi), round(in_h * a.dpi))
+    line = a.line_width or max(1, round(a.dpi / 120))
+    template, preview = render(labels, palette, marks(labels, len(palette), min_area), out_size, line)
+
+    a.out.mkdir(parents=True, exist_ok=True)
+    stem = a.photo.stem
+    template.save(a.out / f"{stem}_template.png", dpi=(a.dpi, a.dpi))
+    template.save(a.out / f"{stem}_template.pdf", resolution=a.dpi)
+    preview.save(a.out / f"{stem}_preview.png", dpi=(a.dpi, a.dpi))
+    legend(palette).save(a.out / f"{stem}_legend.png")
+    with open(a.out / f"{stem}_palette.csv", "w", newline="") as f:
+        wr = csv.writer(f)
+        wr.writerow(["number", "hex", "r", "g", "b"])
+        for i, c in enumerate(palette):
+            wr.writerow([i + 1, f"#{c[0]:02X}{c[1]:02X}{c[2]:02X}", *c])
+
+    print(f"{len(palette)} colors, {len(marks(labels, len(palette), min_area))} numbered regions "
+          f"-> {a.out}/ ({in_w:g}x{in_h:g}in @ {a.dpi}dpi)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
