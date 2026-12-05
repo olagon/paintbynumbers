@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Paint by Numbers</title>
+<meta name="description" content="Turn any photo into a printable paint-by-numbers template. Runs entirely in your browser — nothing is uploaded.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: fixed control rail beside a two-panel stage; one column under 880px. */
+:root{
+  --bg:#fafafb; --surface:#ffffff; --sunken:#f1f2f7; --line:#e3e5ee;
+  --fg:#15171f; --muted:#666d84; --accent:#2b45d8; --accent-fg:#ffffff;
+  --shadow:0 1px 2px rgba(20,22,35,.05), 0 10px 30px rgba(20,22,35,.07);
+  --display:'Archivo', system-ui, sans-serif;
+  --body:'Inter', system-ui, sans-serif;
+  --mono:'IBM Plex Mono', ui-monospace, monospace;
+  --r:10px;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0c0e14; --surface:#151824; --sunken:#1c2030; --line:#282d3e;
+  --fg:#e9ebf3; --muted:#949cb6; --accent:#8496ff; --accent-fg:#0c0e14;
+  --shadow:0 1px 2px rgba(0,0,0,.45), 0 10px 30px rgba(0,0,0,.35);
+  color-scheme:dark;
+}}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:400 15px/1.6 var(--body);
+  -webkit-font-smoothing:antialiased}
+.wrap{max-width:1240px;margin:0 auto;
+  padding-left:max(20px, env(safe-area-inset-left,0px));
+  padding-right:max(20px, env(safe-area-inset-right,0px))}
+h1,h2,h3{font-family:var(--display);font-weight:700;letter-spacing:-.02em;margin:0;text-wrap:balance}
+a{color:var(--accent)}
+
+header{border-bottom:1px solid var(--line);background:var(--surface)}
+header .wrap{padding-block:22px;display:flex;flex-wrap:wrap;gap:16px;align-items:baseline;justify-content:space-between}
+h1{font-size:25px}
+.tag{color:var(--muted);font-size:14px;margin-top:3px;max-width:60ch}
+.ghlink{font-size:13px;font-weight:500;text-decoration:none;border:1px solid var(--line);
+  padding:7px 13px;border-radius:99px;color:var(--fg);white-space:nowrap}
+.ghlink:hover{border-color:var(--accent);color:var(--accent)}
+
+main{display:grid;grid-template-columns:276px minmax(0,1fr);gap:28px;align-items:start;padding-block:28px 48px}
+/* On a phone the result goes above the settings, so the page opens on what
+   the tool does instead of on a column of sliders. */
+@media (max-width:880px){
+  main{grid-template-columns:1fr;gap:18px}
+  main aside{display:contents}  /* beats the base aside rule below */
+  #drop{order:1}
+  section{order:2}
+  aside .panel{order:3}
+}
+
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px}
+aside{display:flex;flex-direction:column;gap:14px;position:sticky;top:20px}
+
+.field{display:flex;flex-direction:column;gap:8px}
+.field + .field{margin-top:18px}
+label.k{font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.val{font-family:var(--mono);font-size:13px;color:var(--fg);font-variant-numeric:tabular-nums}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--sunken);
+  padding:4px;border-radius:8px}
+.seg button{font:500 13px var(--body);border:0;background:transparent;color:var(--muted);
+  padding:7px 4px;border-radius:6px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.09)}
+
+input[type=range]{width:100%;accent-color:var(--accent);margin:0}
+select{width:100%;font:400 14px var(--body);padding:9px 10px;border-radius:8px;
+  border:1px solid var(--line);background:var(--surface);color:var(--fg)}
+
+.btn{font:600 14px var(--body);border:0;border-radius:8px;padding:11px 14px;cursor:pointer;
+  background:var(--accent);color:var(--accent-fg);width:100%}
+.btn.ghost{background:var(--sunken);color:var(--fg)}
+.btn:hover{filter:brightness(1.07)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+#drop{border:1.5px dashed var(--line);border-radius:var(--r);padding:20px 16px;text-align:center;
+  background:var(--surface);transition:border-color .15s, background .15s}
+#drop.over{border-color:var(--accent);background:var(--sunken)}
+#drop p{margin:0 0 12px;font-size:13px;color:var(--muted)}
+.linklike{background:none;border:0;color:var(--accent);font:500 13px var(--body);cursor:pointer;
+  padding:0;text-decoration:underline;text-underline-offset:2px}
+
+.stage{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media (max-width:700px){.stage{grid-template-columns:1fr}}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+figcaption{display:flex;justify-content:space-between;align-items:baseline;gap:10px;
+  font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.sheet{background:#fff;border-radius:4px;box-shadow:var(--shadow);overflow:hidden;line-height:0;
+  border:1px solid var(--line)}
+canvas{width:100%;height:auto;display:block;cursor:zoom-in}
+
+.status{font-family:var(--mono);font-size:12.5px;color:var(--muted);
+  display:flex;gap:16px;flex-wrap:wrap;margin-top:18px;font-variant-numeric:tabular-nums}
+.status b{color:var(--fg);font-weight:500}
+
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.chip{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:7px;
+  padding:4px 9px 4px 5px;background:var(--surface);cursor:copy;font-family:var(--mono);font-size:11.5px}
+.chip:hover{border-color:var(--accent)}
+.chip i{width:17px;height:17px;border-radius:4px;border:1px solid rgba(0,0,0,.14);display:block}
+.chip span{color:var(--muted)}
+.chip b{font-weight:500;font-variant-numeric:tabular-nums}
+
+.gets{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.gets a{font:500 13px var(--body);text-decoration:none;border:1px solid var(--line);
+  border-radius:7px;padding:8px 13px;color:var(--fg);background:var(--surface)}
+.gets a:hover{border-color:var(--accent);color:var(--accent)}
+
+footer{border-top:1px solid var(--line);background:var(--surface)}
+footer .wrap{padding-block:28px 40px}
+footer h2{font-size:17px;margin-bottom:6px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:22px;margin-top:18px}
+.cols h3{font-size:13.5px;margin-bottom:4px}
+.cols p{margin:0;font-size:13.5px;color:var(--muted)}
+.fine{margin-top:26px;font-size:12.5px;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<header><div class="wrap">
+  <div>
+    <h1>Paint by Numbers</h1>
+    <p class="tag">Turn a photo into a printable template with outlines, numbers and a paint legend. Everything runs in this tab — your photo is never uploaded.</p>
+  </div>
+  <a class="ghlink" href="https://github.com/olagon/paintbynumbers">Source on GitHub</a>
+</div></header>
+
+<div class="wrap"><main>
+
+  <aside>
+    <div id="drop">
+      <p id="dropText">Drop a photo here</p>
+      <button class="btn" id="pick">Choose photo</button>
+      <input type="file" id="file" accept="image/*" hidden>
+      <p style="margin:10px 0 0">or <button class="linklike" id="sample">use the sample image</button></p>
+    </div>
+
+    <div class="panel">
+      <div class="field">
+        <label class="k">Difficulty</label>
+        <div class="seg" id="preset" role="group" aria-label="Difficulty">
+          <button type="button" data-p="simple" aria-pressed="false">Simple</button>
+          <button type="button" data-p="standard" aria-pressed="true">Standard</button>
+          <button type="button" data-p="advanced" aria-pressed="false">Advanced</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="row"><label class="k" for="colors">Colours</label><span class="val" id="colorsVal">24</span></div>
+        <input type="range" id="colors" min="4" max="48" step="1" value="24">
+      </div>
+
+      <div class="field">
+        <div class="row"><label class="k" for="detail">Smallest region</label><span class="val" id="detailVal">medium</span></div>
+        <input type="range" id="detail" min="1" max="5" step="1" value="3">
+      </div>
+
+      <div class="field">
+        <label class="k" for="size">Canvas size</label>
+        <select id="size">
+          <option value="8x10">8 × 10 in</option>
+          <option value="11x14" selected>11 × 14 in</option>
+          <option value="12x12">12 × 12 in (square)</option>
+          <option value="12x16">12 × 16 in</option>
+          <option value="16x20">16 × 20 in</option>
+          <option value="18x24">18 × 24 in</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label class="k" for="orient">Orientation</label>
+        <div class="seg" id="orient" role="group" aria-label="Orientation" style="grid-template-columns:repeat(2,1fr)">
+          <button type="button" data-o="port" aria-pressed="true">Portrait</button>
+          <button type="button" data-o="land" aria-pressed="false">Landscape</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <section>
+    <div class="stage">
+      <figure>
+        <figcaption><span>Template — print this</span></figcaption>
+        <div class="sheet"><canvas id="tpl" width="4" height="4"></canvas></div>
+      </figure>
+      <figure>
+        <figcaption><span>Preview — paint toward this</span></figcaption>
+        <div class="sheet"><canvas id="pre" width="4" height="4"></canvas></div>
+      </figure>
+    </div>
+
+    <p class="status">
+      <span id="stat">Loading sample…</span>
+      <span id="dims"></span>
+    </p>
+
+    <div class="gets">
+      <a id="dlTpl" download="template.png" href="#">Template PNG</a>
+      <a id="dlPre" download="preview.png" href="#">Preview PNG</a>
+      <a id="dlLeg" download="legend.png" href="#">Legend PNG</a>
+      <a id="dlCsv" download="palette.csv" href="#">Palette CSV</a>
+    </div>
+
+    <div class="chips" id="chips"></div>
+  </section>
+
+</main></div>
+
+<footer><div class="wrap">
+  <h2>Getting it onto canvas</h2>
+  <p class="tag">Print the template at full size, then pick a route. The full guide, including supplies, is in the <a href="https://github.com/olagon/paintbynumbers#getting-it-onto-canvas">README</a>.</p>
+  <div class="cols">
+    <div><h3>Graphite transfer</h3><p>Cheapest and best. Trace the printout through graphite paper onto a blank canvas, then write the numbers in by hand.</p></div>
+    <div><h3>Projector</h3><p>Project the template onto the canvas in a dark room and trace with a 2H pencil. Fastest for 16 × 20 and up.</p></div>
+    <div><h3>Printed canvas</h3><p>Send the PNG to a canvas printer — but ask for an uncoated print. Acrylic peels off the varnish they apply by default.</p></div>
+    <div><h3>Not iron-on</h3><p>T-shirt transfer paper bonds, but leaves a plastic film acrylic won't hold. It cracks later. Use graphite paper instead.</p></div>
+  </div>
+  <p class="fine">Free and MIT licensed. There is also a Python CLI in the repo for batch work and 300&nbsp;dpi output.</p>
+</div></footer>
+
+<script src="app.js"></script>
+</body>
+</html>

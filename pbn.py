@@ -19,11 +19,11 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from scipy import ndimage
 from scipy.cluster.vq import kmeans2, vq
 
-# difficulty -> (number of colors, smallest region as a fraction of the image)
+# difficulty -> (colors, min region area as a fraction, min paintable thickness)
 PRESETS = {
-    "simple": (12, 0.0020),
-    "standard": (24, 0.0008),
-    "advanced": (40, 0.0003),
+    "simple": (12, 0.0020, 13.0),
+    "standard": (24, 0.0008, 9.0),
+    "advanced": (40, 0.0003, 6.0),
 }
 
 WORK_PX = 1400  # longest side used for segmentation; output is upscaled from this
@@ -88,22 +88,44 @@ def components(labels: np.ndarray, k: int):
     return comp, n
 
 
-def merge_small(labels: np.ndarray, k: int, min_area: int, passes: int = 4) -> np.ndarray:
-    """Absorb regions too small to paint into their most common neighbour.
+def thickness(comp: np.ndarray, n: int):
+    """Distance from every pixel to the nearest other region, and each
+    region's peak - how thick it actually is."""
+    b = np.zeros(comp.shape, bool)
+    d = comp[:-1] != comp[1:]
+    b[:-1] |= d
+    b[1:] |= d
+    d = comp[:, :-1] != comp[:, 1:]
+    b[:, :-1] |= d
+    b[:, 1:] |= d
+    b[0] = b[-1] = True
+    b[:, 0] = b[:, -1] = True
+    dist = ndimage.distance_transform_edt(~b)
+    return dist, np.asarray(ndimage.maximum(dist, comp, np.arange(1, n + 1)))
 
-    Without this you get thousands of three-pixel islands and an unpaintable
-    template. Smallest first, repeated, because merging creates new neighbours.
+
+def merge_small(labels: np.ndarray, k: int, min_area: int, min_thick: float,
+                passes: int = 4) -> np.ndarray:
+    """Absorb regions nobody could paint into their most common neighbour.
+
+    Two ways a region fails: too small, or too thin. Area alone is not enough -
+    a smooth gradient quantizes into bands that are full width but a couple of
+    pixels tall, which pass any area test and cannot be painted. Thinnest and
+    smallest first, repeated, because merging creates new neighbours.
     """
     for _ in range(passes):
         comp, n = components(labels, k)
         if not n:
             break
         sizes = np.bincount(comp.ravel(), minlength=n + 1)
-        small = sorted((i for i in range(1, n + 1) if sizes[i] < min_area), key=lambda i: sizes[i])
-        if not small:
+        _, thick = thickness(comp, n)
+        bad = sorted((i for i in range(1, n + 1)
+                      if sizes[i] < min_area or thick[i - 1] < min_thick),
+                     key=lambda i: sizes[i])
+        if not bad:
             break
         boxes = ndimage.find_objects(comp)
-        for i in small:
+        for i in bad:
             box = boxes[i - 1]
             if box is None:
                 continue
@@ -119,19 +141,17 @@ def merge_small(labels: np.ndarray, k: int, min_area: int, passes: int = 4) -> n
 def marks(labels: np.ndarray, k: int, min_area: int):
     """Where to print each number: the most interior point of each region."""
     comp, n = components(labels, k)
-    boxes = ndimage.find_objects(comp)
+    if not n:
+        return []
+    dist, peak = thickness(comp, n)
+    sizes = np.bincount(comp.ravel(), minlength=n + 1)
+    where = ndimage.maximum_position(dist, comp, np.arange(1, n + 1))
     out = []
     for i in range(1, n + 1):
-        box = boxes[i - 1]
-        if box is None:
+        if sizes[i] < min_area * 0.5:
             continue
-        mask = comp[box] == i
-        if mask.sum() < min_area * 0.5:
-            continue
-        dist = ndimage.distance_transform_edt(np.pad(mask, 1))
-        y, x = np.unravel_index(dist.argmax(), dist.shape)
-        out.append((x - 1 + box[1].start, y - 1 + box[0].start,
-                    int(labels[box][mask][0]), float(dist.max())))
+        y, x = where[i - 1]
+        out.append((x, y, int(labels[y, x]), float(peak[i - 1])))
     return out
 
 
@@ -189,7 +209,7 @@ def main(argv=None) -> int:
     p.add_argument("--seed", type=int, default=0)
     a = p.parse_args(argv)
 
-    colors, area_frac = PRESETS[a.preset]
+    colors, area_frac, thick_base = PRESETS[a.preset]
     if a.colors:
         colors = max(2, min(255, a.colors))
 
@@ -208,7 +228,8 @@ def main(argv=None) -> int:
 
     labels, palette = quantize(work, colors, a.seed)
     min_area = max(16, int(labels.size * area_frac))
-    labels = merge_small(labels, len(palette), min_area)
+    min_thick = thick_base * max(labels.shape) / 1000
+    labels = merge_small(labels, len(palette), min_area, min_thick)
 
     out_size = (round(in_w * a.dpi), round(in_h * a.dpi))
     line = a.line_width or max(1, round(a.dpi / 120))

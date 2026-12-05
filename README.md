@@ -2,7 +2,21 @@
 
 Turn any photo into a printable paint-by-numbers template — outlines, numbers,
 a color legend, and a painted preview. No account, no upload, no subscription.
-Runs on your own machine. MIT licensed.
+MIT licensed.
+
+### → [Open the web app](https://olagon.github.io/paintbynumbers/)
+
+[![The web app](docs/screenshot.jpg)](https://olagon.github.io/paintbynumbers/)
+
+Drop in a photo, pick a difficulty, download the template. It runs entirely in
+your browser — the photo never leaves your machine, and there is no server to
+send it to. Works offline once the page has loaded.
+
+There is also a Python CLI in this repo for batch work and 300 dpi output.
+
+---
+
+## Command line
 
 ```bash
 python pbn.py beach.jpg --preset standard --size 16x20
@@ -22,9 +36,7 @@ You get five files in `out/`:
 | `*_legend.png` | numbered swatches with hex codes |
 | `*_palette.csv` | the same palette as data, for color-matching apps |
 
----
-
-## Install
+### Install
 
 Needs Python 3.10+.
 
@@ -46,9 +58,7 @@ Check it works:
 .venv/bin/python test_pbn.py
 ```
 
----
-
-## Options
+### Options
 
 | Flag | Default | Notes |
 |---|---|---|
@@ -60,13 +70,13 @@ Check it works:
 | `--line-width N` | scales with dpi | outline thickness in pixels |
 | `-o DIR` | `out` | output folder |
 
-### Which preset?
+## Which preset?
 
 - **simple** — kids, a first painting, a weekend. Big flat shapes, 12 paints, no mixing.
 - **standard** — the sweet spot. Looks like a kit you'd buy. A few evenings.
 - **advanced** — portraits, detailed landscapes. 40 colors means you'll be mixing. Days of work.
 
-### Getting a good result
+## Getting a good result
 
 The photo matters more than any flag. What works:
 
@@ -223,7 +233,14 @@ nowhere in the code — the tool itself has no network access and no tracking.
    transform), sized to fit inside the region.
 6. Upscale the label map to print resolution and draw the outlines.
 
-About 230 lines in [`pbn.py`](pbn.py). No ML models, no API calls, no uploads.
+About 230 lines in [`pbn.py`](pbn.py), and the same pipeline ported to
+[`docs/pbn-worker.js`](docs/pbn-worker.js) for the web app. No ML models, no
+API calls, no uploads.
+
+Step 4 has a subtlety worth naming: filtering by area alone is not enough. A
+smooth gradient quantizes into bands that are full width but a few pixels tall.
+Those pass any area test and still cannot be painted, so regions are also
+filtered by thickness — the peak of the distance transform inside the region.
 
 ### Known limits
 
@@ -232,6 +249,7 @@ About 230 lines in [`pbn.py`](pbn.py). No ML models, no API calls, no uploads.
 - Outlines are upscaled from the 1400px working image, so they have faint stair
   steps. Invisible at 150dpi and above.
 - No SVG output yet — vector outlines would need contour tracing.
+- The web app renders at 150 dpi. Use the CLI with `--dpi 300` for a print shop.
 
 ---
 
