@@ -59,6 +59,65 @@ def rgb_to_lab(rgb: np.ndarray) -> np.ndarray:
                      200 * (f[..., 1] - f[..., 2])], axis=-1)
 
 
+def flatten(img: Image.Image, passes: int, sigma_r: float = 26.0) -> Image.Image:
+    """Edge-preserving flatten - the step that makes a photo look like the
+    artwork a printed kit is cut from.
+
+    Those kits start from illustrations that are already flat fields of color.
+    A photograph is continuous tone everywhere, so quantizing it straight gives
+    ragged, fussy regions however good the clustering is. A blur would soften
+    the very edges we are about to trace; a bilateral only averages neighbours
+    whose color is already close, so the inside of a cheek goes flat while the
+    line between cheek and background stays put. Iterating a 3x3 is far cheaper
+    than one wide window and converges toward piecewise-flat.
+    """
+    if passes < 1:
+        return img
+    a = np.asarray(img, np.float32)
+    h, w = a.shape[:2]
+    for _ in range(passes):
+        pad = np.pad(a, ((1, 1), (1, 1), (0, 0)), mode="edge")
+        acc = np.zeros_like(a)
+        wsum = np.zeros((h, w), np.float32)
+        for dy in range(3):
+            for dx in range(3):
+                sh = pad[dy:dy + h, dx:dx + w]
+                d = np.abs(sh - a).mean(axis=2)
+                wt = np.exp(-(d * d) / (2.0 * sigma_r * sigma_r))
+                acc += sh * wt[..., None]
+                wsum += wt
+        a = acc / wsum[..., None]
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+
+
+def smooth_labels(labels: np.ndarray, k: int, passes: int, r: int = 2) -> np.ndarray:
+    """Mode filter on the label map.
+
+    k-means judges every pixel on color alone with no idea its neighbours
+    exist, so even on a clean image the boundary between two colors comes out
+    ragged. Taking the most common label in a window lets a contour relax
+    toward its own curvature, which is what turns a pixel-stepped edge into a
+    line worth tracing onto canvas. Ties keep the centre pixel so flat areas
+    never drift.
+    """
+    if passes < 1:
+        return labels
+    size = 2 * r + 1
+    for _ in range(passes):
+        best = np.zeros(labels.shape, np.int32)
+        best_n = np.full(labels.shape, -1.0, np.float32)
+        own_n = np.zeros(labels.shape, np.float32)
+        for j in range(k):
+            c = ndimage.uniform_filter((labels == j).astype(np.float32), size, mode="nearest")
+            m = c > best_n
+            best[m] = j
+            best_n[m] = c[m]
+            here = labels == j
+            own_n[here] = c[here]
+        labels = np.where(own_n >= best_n, labels, best)
+    return labels
+
+
 def quantize(img: Image.Image, k: int, seed: int = 0):
     """Reduce to k colors. Returns (label map, palette as uint8 RGB)."""
     rgb = np.asarray(img, np.float32) / 255.0
@@ -205,6 +264,8 @@ def main(argv=None) -> int:
     p.add_argument("--size", default="11x14", help="canvas size in inches, e.g. 11x14")
     p.add_argument("--dpi", type=int, default=150, help="150 for home printing, 300 for a print shop")
     p.add_argument("--smooth", type=int, default=3, help="median filter radius; raise to simplify detail")
+    p.add_argument("--flatten", type=int, default=None,
+                   help="edge-preserving flatten passes; default scales with the preset")
     p.add_argument("--line-width", type=int, help="outline thickness in pixels (default scales with --dpi)")
     p.add_argument("--seed", type=int, default=0)
     a = p.parse_args(argv)
@@ -225,10 +286,20 @@ def main(argv=None) -> int:
     work.thumbnail((WORK_PX, WORK_PX), Image.LANCZOS)
     if a.smooth > 1:
         work = work.filter(ImageFilter.MedianFilter(a.smooth * 2 + 1))
+    # Coarser presets get flattened harder; thick_base is already the "how big
+    # must a paintable shape be" knob, so reuse it rather than add a control.
+    work = flatten(work, a.flatten if a.flatten is not None
+                   else 2 + 2 * max(1, min(4, round(thick_base / 5))))
 
     labels, palette = quantize(work, colors, a.seed)
     min_area = max(16, int(labels.size * area_frac))
     min_thick = thick_base * max(labels.shape) / 1000
+    labels = smooth_labels(labels, len(palette), 3)
+    labels = merge_small(labels, len(palette), min_area, min_thick)
+    # A mode filter can pinch a region in two or shave an island off one, so
+    # merging again afterwards is what keeps "every region drawn is paintable"
+    # true rather than hopeful. By now it has almost nothing left to do.
+    labels = smooth_labels(labels, len(palette), 2)
     labels = merge_small(labels, len(palette), min_area, min_thick)
 
     out_size = (round(in_w * a.dpi), round(in_h * a.dpi))

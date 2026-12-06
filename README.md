@@ -66,7 +66,8 @@ Check it works:
 | `--colors N` | — | override the preset, 2–255 |
 | `--size WxH` | `11x14` | canvas size in inches; the photo is cropped to this ratio |
 | `--dpi N` | `150` | 150 for home printing, 300 for a print shop |
-| `--smooth N` | `3` | higher = less fiddly detail; try 5–7 for busy photos |
+| `--smooth N` | `3` | median radius; higher = less fiddly detail, try 5–7 for busy photos |
+| `--flatten N` | scales with preset | edge-preserving flatten passes; higher = broader, flatter colour areas |
 | `--line-width N` | scales with dpi | outline thickness in pixels |
 | `-o DIR` | `out` | output folder |
 
@@ -89,7 +90,8 @@ Faces are the hard case. Skin needs 5–8 of your colors just for the gradients,
 so use `--preset advanced` for portraits, or crop to head-and-shoulders so the
 face gets more of the palette.
 
-If the output looks too fussy, raise `--smooth`. If it looks too blobby, lower
+If the output looks too fussy, raise `--flatten` first and `--smooth` second.
+If it looks too blobby, lower
 it or add colors. Run it three or four times — it takes seconds.
 
 ---
@@ -211,36 +213,62 @@ The Amazon links above use the placeholder tag `YOURTAG-20`. If you fork this an
 want them pointed at your own Amazon Associates account, swap it in one command:
 
 ```bash
-sed -i '' 's/YOURTAG-20/your-tag-20/g' README.md
+sed -i '' 's/YOURTAG-20/your-tag-20/g' README.md docs/index.html
 ```
 
-(Drop the `''` on Linux.) There's exactly one placeholder string and it appears
+(Drop the `''` on Linux.) The web app's Guide carries the same links, which is why
+both files are listed. There's exactly one placeholder string and it appears
 nowhere in the code — the tool itself has no network access and no tracking.
+
+The Associates agreement requires a disclosure wherever the links appear. There is
+one at the foot of the Supplies section in the web app; add one here too before you
+point these at a real tag.
 
 ---
 
 ## How it works
 
-1. Crop to the canvas aspect ratio, downscale to 1400px for analysis.
-2. Median filter to kill sensor noise and texture that would fragment regions.
-3. Convert sRGB to CIE L\*a\*b\*, then k-means in Lab space. Clustering in Lab
+1. Crop to the canvas aspect ratio, downscale for analysis (1400px in the CLI,
+   900px in the web app).
+2. Median filter to kill sensor noise and speckle.
+3. **Edge-preserving flatten.** Printed kits are cut from illustrations that are
+   already flat fields of color; a photograph is continuous tone everywhere, so
+   quantizing it straight gives ragged, fussy regions however good the
+   clustering is. A blur would soften the very edges we are about to trace, so
+   this is a bilateral: it only averages neighbours whose color is already
+   close, flattening the inside of a shape while leaving its boundary put.
+   Iterating a small window is much cheaper than one wide one.
+4. Convert sRGB to CIE L\*a\*b\*, then k-means in Lab space. Clustering in Lab
    groups colors the way an eye does rather than the way a monitor does — this is
    the single biggest quality difference versus naive RGB quantization.
-4. Merge every connected region below the minimum area into its most common
-   neighbour, repeatedly. Without this you get thousands of three-pixel islands
-   and an unpaintable template.
-5. Place each number at the region's most interior point (the peak of a distance
+5. **Mode filter on the label map.** k-means judges every pixel on color alone
+   with no idea its neighbours exist, so boundaries come out stair-stepped.
+   Taking the most common label in a window lets a contour relax toward its own
+   curvature, which is what turns a jagged edge into a line worth tracing.
+6. Merge every connected region that is too small or too thin into the
+   neighbour it shares the longest border with, preferring one that survives,
+   repeatedly. Without this you get thousands of three-pixel islands and an
+   unpaintable template.
+7. Place each number at the region's most interior point (the peak of a distance
    transform), sized to fit inside the region.
-6. Upscale the label map to print resolution and draw the outlines.
+8. Upscale the label map to print resolution and draw the outlines.
 
-About 230 lines in [`pbn.py`](pbn.py), and the same pipeline ported to
-[`docs/pbn-worker.js`](docs/pbn-worker.js) for the web app. No ML models, no
-API calls, no uploads.
+[`pbn.py`](pbn.py) and [`docs/pbn-worker.js`](docs/pbn-worker.js) run the same
+pipeline — one for the CLI, one in a Web Worker for the browser. No ML models,
+no API calls, no uploads.
 
-Step 4 has a subtlety worth naming: filtering by area alone is not enough. A
-smooth gradient quantizes into bands that are full width but a few pixels tall.
-Those pass any area test and still cannot be painted, so regions are also
-filtered by thickness — the peak of the distance transform inside the region.
+Two subtleties are worth naming, because both cost real debugging:
+
+**Area alone is not a good enough filter.** A smooth gradient quantizes into
+bands that are full width but a few pixels tall. Those pass any area test and
+still cannot be painted, so regions are also filtered by thickness — the peak of
+the distance transform inside the region.
+
+**Steps 5 and 6 have to be in that order, and 6 has to be last.** A mode filter
+can pinch a region in two or shave an island off one; measured on a portrait, a
+smoothing pass run after the final merge turned 47 regions into 48, the new one
+nought pixels thick. Merging again afterwards is what makes "every region drawn
+is paintable" true rather than hopeful.
 
 ### Known limits
 

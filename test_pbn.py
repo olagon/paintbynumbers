@@ -82,6 +82,46 @@ def test_end_to_end():
         assert (arr > 200).mean() > 0.5, "template should be mostly white"
 
 
+def test_flatten_keeps_edges():
+    """A bilateral has to do the opposite of a blur at a boundary: flatten
+    either side of it while leaving the boundary itself exactly where it was.
+    """
+    rng = np.random.default_rng(0)
+    a = np.zeros((80, 80, 3), np.uint8)
+    a[:, :40] = 40
+    a[:, 40:] = 210
+    a = np.clip(a + rng.normal(0, 12, a.shape), 0, 255).astype(np.uint8)
+
+    before = np.asarray(Image.fromarray(a), np.float32)
+    after = np.asarray(pbn.flatten(Image.fromarray(a), 6), np.float32)
+
+    # Flat areas get flatter.
+    assert after[:, 5:35].std() < before[:, 5:35].std() / 3, "left side was not flattened"
+    assert after[:, 45:75].std() < before[:, 45:75].std() / 3, "right side was not flattened"
+    # The step stays a step, in the same place and the same size.
+    jump = after[:, 40].mean() - after[:, 39].mean()
+    assert jump > 120, f"the edge was blurred away: step of only {jump:.0f}"
+
+
+def test_smooth_labels_eases_contours():
+    """A ragged boundary should relax, and a lone speckle should vanish,
+    without the mode filter dragging a flat area anywhere."""
+    rng = np.random.default_rng(1)
+    labels = np.zeros((60, 60), np.int32)
+    for y in range(60):                       # a jagged vertical boundary
+        labels[y, 30 + rng.integers(-3, 4):] = 1
+    labels[10, 10] = 1                        # one stray pixel in flat ground
+
+    def boundary(l):
+        return int((l[:, :-1] != l[:, 1:]).sum() + (l[:-1] != l[1:]).sum())
+
+    rough = boundary(labels)
+    out = pbn.smooth_labels(labels.copy(), 2, passes=2)
+    assert boundary(out) < rough, f"contour got rougher: {rough} -> {boundary(out)}"
+    assert out[10, 10] == 0, "a lone speckle should be absorbed"
+    assert out[:, :25].sum() == 0 and (out[:, 35:] == 1).all(), "flat areas drifted"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

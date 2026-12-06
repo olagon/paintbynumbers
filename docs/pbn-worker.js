@@ -1,5 +1,9 @@
-// Paint-by-numbers pipeline. Same algorithm as pbn.py, ported to run in a
-// worker so the page stays responsive. Nothing here touches the network.
+// Paint-by-numbers pipeline, the same one as pbn.py, ported to run in a worker
+// so the page stays responsive. The CLI analyses at 1400px and this at 900, so
+// region counts differ a little between them. Nothing here touches the network.
+//
+// Order matters: flatten, quantize, ease the contours, merge. The merge has to
+// come last - see the note above the second mergeSmall call.
 
 const mulberry32 = (a) => () => {
   a |= 0; a = (a + 0x6d2b79f5) | 0;
@@ -46,6 +50,81 @@ function despeckle(rgba, w, h, passes) {
     src = out;
   }
   return src;
+}
+
+/* Edge-preserving flatten - the step that makes a photo look like the artwork
+   a printed kit is cut from. Those kits start from illustrations that are
+   already flat fields of colour; a photograph is continuous tone everywhere,
+   so quantizing it straight gives ragged, fussy regions no matter how good
+   the clustering is.
+
+   A blur would soften the very edges we are about to trace. A bilateral only
+   averages neighbours whose colour is already close, so the inside of a cheek
+   goes flat while the line between cheek and background stays exactly where
+   it was. Iterating a 3x3 is much cheaper than one wide window and converges
+   toward piecewise-flat, which is the look we are after. */
+function flatten(rgba, w, h, passes, sigmaR) {
+  if (passes < 1) return rgba;
+  // How much a neighbour counts, given how different its colour is.
+  const lut = new Float32Array(256);
+  for (let d = 0; d < 256; d++) lut[d] = Math.exp(-(d * d) / (2 * sigmaR * sigmaR));
+  let src = rgba;
+  for (let pass = 0; pass < passes; pass++) {
+    const out = new Uint8ClampedArray(src.length);
+    for (let y = 0; y < h; y++) {
+      const y0 = y > 0 ? y - 1 : 0, y1 = y < h - 1 ? y + 1 : h - 1;
+      for (let x = 0; x < w; x++) {
+        const x0 = x > 0 ? x - 1 : 0, x1 = x < w - 1 ? x + 1 : w - 1;
+        const o = (y * w + x) * 4;
+        const cr = src[o], cg = src[o + 1], cb = src[o + 2];
+        let ar = 0, ag = 0, ab = 0, aw = 0;
+        for (let yy = y0; yy <= y1; yy++) {
+          const row = yy * w;
+          for (let xx = x0; xx <= x1; xx++) {
+            const j = (row + xx) * 4, r = src[j], g = src[j + 1], b = src[j + 2];
+            const wt = lut[(Math.abs(r - cr) + Math.abs(g - cg) + Math.abs(b - cb)) / 3 | 0];
+            ar += r * wt; ag += g * wt; ab += b * wt; aw += wt;
+          }
+        }
+        out[o] = ar / aw; out[o + 1] = ag / aw; out[o + 2] = ab / aw; out[o + 3] = 255;
+      }
+    }
+    src = out;
+  }
+  return src;
+}
+
+/* Mode filter on the label map. k-means judges every pixel on colour alone
+   with no idea its neighbours exist, so even on a clean image the boundary
+   between two colours comes out ragged. Taking the most common label in a
+   3x3 lets a contour relax toward its own curvature - the discrete version
+   of letting a bent wire straighten - which is what turns a pixel-stepped
+   edge into a line worth tracing onto canvas. Ties keep the centre pixel so
+   that flat areas never drift. */
+function smoothLabels(labels, w, h, k, passes, r = 1) {
+  if (passes < 1) return;
+  const cnt = new Int32Array(k);
+  const out = new Int32Array(labels.length);
+  for (let pass = 0; pass < passes; pass++) {
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
+        for (let yy = y0; yy <= y1; yy++)
+          for (let xx = x0; xx <= x1; xx++) cnt[labels[yy * w + xx]]++;
+        let best = labels[y * w + x], bc = cnt[best];
+        for (let yy = y0; yy <= y1; yy++)
+          for (let xx = x0; xx <= x1; xx++) {
+            const l = labels[yy * w + xx];
+            if (cnt[l] > bc) { bc = cnt[l]; best = l; }
+          }
+        for (let yy = y0; yy <= y1; yy++)
+          for (let xx = x0; xx <= x1; xx++) cnt[labels[yy * w + xx]] = 0;
+        out[y * w + x] = best;
+      }
+    }
+    labels.set(out);
+  }
 }
 
 /* sRGB -> CIE L*a*b* (D65). Clustering in Lab groups colours the way an eye
@@ -245,10 +324,15 @@ self.onmessage = (e) => {
   const n = w * h;
   const post = (stage) => self.postMessage({ stage });
 
-  post('Smoothing texture');
-  // Stronger smoothing for the coarser presets: minThick is already the
-  // "how big must a paintable shape be" knob, so reuse it instead of adding one.
-  const smooth = despeckle(rgba, w, h, Math.max(1, Math.min(4, Math.round(minThick / 5))));
+  // minThick is already the "how big must a paintable shape be" knob, so the
+  // coarser presets get flattened harder rather than adding a second control.
+  const strength = Math.max(1, Math.min(4, Math.round(minThick / 5)));
+
+  post('Removing grain');
+  // Median first: a bilateral propagates outliers, a median deletes them.
+  let smooth = despeckle(rgba, w, h, 1);
+  post('Flattening into colour areas');
+  smooth = flatten(smooth, w, h, 2 + strength * 2, 26);
 
   post('Reading colours');
   const lab = toLab(smooth, n);
@@ -297,8 +381,19 @@ self.onmessage = (e) => {
   }
   for (let i = 0; i < n; i++) labels[i] = remap[labels[i]];
 
+  post('Easing the outlines');
+  smoothLabels(labels, w, h, palette.length, 3, 2);
+
   post('Merging small regions');
   const minArea = Math.max(16, Math.round(n * minFrac));
+  mergeSmall(labels, w, h, minArea, minThick);
+  /* Merging leaves fresh stair-steps where a region was absorbed, so ease
+     them - but a mode filter can pinch a region in two or shave an island
+     off one, and measuring showed it doing exactly that (47 regions became
+     48, the new one nought pixels thick). Merging again afterwards is what
+     makes "every region drawn is paintable" true rather than hopeful; by
+     this point it has almost nothing left to do. */
+  smoothLabels(labels, w, h, palette.length, 2, 2);
   mergeSmall(labels, w, h, minArea, minThick);
 
   post('Placing numbers');

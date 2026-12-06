@@ -130,6 +130,27 @@ footer h2{font-size:17px;margin-bottom:6px}
 .cols h3{font-size:13.5px;margin-bottom:4px}
 .cols p{margin:0;font-size:13.5px;color:var(--muted)}
 .fine{margin-top:26px;font-size:12.5px;color:var(--muted)}
+footer details{border-top:1px solid var(--line)}
+footer details:last-of-type{border-bottom:1px solid var(--line)}
+footer summary{cursor:pointer;list-style:none;padding:15px 0;font-family:var(--display);
+  font-weight:600;font-size:15px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+footer summary::-webkit-details-marker{display:none}
+footer summary::after{content:"+";font-family:var(--mono);font-size:17px;color:var(--muted)}
+footer details[open] summary::after{content:"\2212"}
+footer summary:hover{color:var(--accent)}
+.body{padding-bottom:24px}
+.body>p,.body>ul,.body>ol{max-width:68ch}
+.body p,.body li{font-size:13.5px;color:var(--muted);margin:0 0 10px;line-height:1.55}
+.body h3{font-size:13.5px;margin:20px 0 7px;color:var(--fg);font-family:var(--display);font-weight:600}
+.body ul,.body ol{margin:0 0 10px;padding-left:19px}
+.body li{margin-bottom:5px}
+.body a{color:var(--accent)}
+.body strong{color:var(--fg);font-weight:600}
+.body code{font-family:var(--mono);font-size:12.5px;background:var(--sunken);
+  padding:1px 5px;border-radius:4px;color:var(--fg)}
+.swatchnote{display:flex;gap:10px;align-items:flex-start;background:var(--sunken);
+  border-radius:var(--r);padding:12px 14px;margin:14px 0;max-width:68ch}
+.swatchnote p{margin:0;font-size:13px}
 </style>
 </head>
 <body>
@@ -139,7 +160,7 @@ footer h2{font-size:17px;margin-bottom:6px}
     <h1>Paint by Numbers</h1>
     <p class="tag">Turn a photo into a printable template with outlines, numbers and a paint legend. Everything runs in this tab — your photo is never uploaded.</p>
   </div>
-  <a class="ghlink" href="https://github.com/olagon/paintbynumbers">Source on GitHub</a>
+  <a class="ghlink" href="https://github.com/olagon/paintbynumbers" target="_blank" rel="noopener">Source on GitHub</a>
 </div></header>
 
 <div class="wrap"><main>
@@ -224,15 +245,138 @@ footer h2{font-size:17px;margin-bottom:6px}
 </main></div>
 
 <footer><div class="wrap">
-  <h2>Getting it onto canvas</h2>
-  <p class="tag">Print the template at full size, then pick a route. The full guide, including supplies, is in the <a href="https://github.com/olagon/paintbynumbers#getting-it-onto-canvas">README</a>.</p>
-  <div class="cols">
-    <div><h3>Graphite transfer</h3><p>Cheapest and best. Trace the printout through graphite paper onto a blank canvas, then write the numbers in by hand.</p></div>
-    <div><h3>Projector</h3><p>Project the template onto the canvas in a dark room and trace with a 2H pencil. Fastest for 16 × 20 and up.</p></div>
-    <div><h3>Printed canvas</h3><p>Send the PNG to a canvas printer — but ask for an uncoated print. Acrylic peels off the varnish they apply by default.</p></div>
-    <div><h3>Not iron-on</h3><p>T-shirt transfer paper bonds, but leaves a plastic film acrylic won't hold. It cracks later. Use graphite paper instead.</p></div>
-  </div>
-  <p class="fine">Free and MIT licensed. There is also a Python CLI in the repo for batch work and 300&nbsp;dpi output.</p>
+  <h2 id="guide">Guide</h2>
+  <p class="tag">Everything you need is on this page.</p>
+
+  <details name="guide" open>
+    <summary>Getting it onto canvas</summary>
+    <div class="body">
+      <p>Print <strong>Template PNG</strong> at full size — in the print dialog set scaling to
+      100% and turn off &ldquo;fit to page&rdquo;, or the template will no longer match your
+      canvas. The footer under the preview tells you the exact pixel size and the canvas
+      it is cut for.</p>
+      <div class="cols">
+        <div><h3>Graphite transfer</h3><p>Cheapest and best. Lay graphite paper face down on a
+          blank canvas, the printout on top, and trace every line with an embossing stylus or a
+          dead ballpoint. Write the numbers in by hand as you go.</p></div>
+        <div><h3>Projector</h3><p>Project the template onto the canvas in a dark room and trace
+          with a 2H pencil. Fastest route for 16&nbsp;&times;&nbsp;20 and up, and nothing to buy
+          twice.</p></div>
+        <div><h3>Printed canvas</h3><p>Send the PNG to a canvas printer — but ask for an
+          <strong>uncoated</strong> print. Acrylic beads up and peels off the varnish most shops
+          apply by default.</p></div>
+        <div><h3>Not iron-on</h3><p>T-shirt transfer paper bonds to canvas but leaves a plastic
+          film acrylic will not hold. It looks fine for a month and then cracks. Use graphite
+          paper instead.</p></div>
+      </div>
+    </div>
+  </details>
+
+  <details name="guide">
+    <summary>Matching paint, pencils and pens to the numbers</summary>
+    <div class="body">
+      <p>Download <strong>Palette CSV</strong> for the exact hex and RGB of every number, or
+      <strong>Legend PNG</strong> for the same thing as printable swatches. Those values are the
+      average of the real pixels in <em>your</em> photo, so they are a target to hit — not a
+      product you can order by name.</p>
+
+      <div class="swatchnote"><p><strong>Screens and paint do not agree.</strong> A monitor adds
+      light, paint subtracts it, and the same tube looks different under daylight and a kitchen
+      bulb. Aim for close, not exact. Getting the lights and darks right <em>relative to each
+      other</em> matters far more than any single colour being spot on.</p></div>
+
+      <h3>Acrylic — mix rather than shop</h3>
+      <p>Buying a tube per number gets expensive fast and still misses. A split-primary set
+      mixes almost everything in the CSV:</p>
+      <ul>
+        <li><strong>Titanium white</strong> — buy the largest tube; you will use more of it than
+          everything else combined</li>
+        <li><strong>Lemon yellow</strong> (cool) and <strong>cadmium yellow medium</strong> (warm)</li>
+        <li><strong>Quinacridone magenta</strong> (cool red) and <strong>cadmium red light</strong> (warm red)</li>
+        <li><strong>Phthalo blue</strong> (cool) and <strong>ultramarine</strong> (warm blue)</li>
+        <li><strong>Burnt umber</strong> and a black, for knocking colours down</li>
+      </ul>
+      <p>Mix the dark colours first and walk them lighter. White shifts hue as well as value, so
+      rescuing an over-whitened mix is much harder than adding one more drop. Mix more than you
+      think you need — hitting the same batch twice is the part that catches people out, which is
+      why a <a href="https://www.amazon.com/s?k=paint+palette+tray+with+lid&amp;tag=YOURTAG-20" target="_blank" rel="noopener">palette tray with a lid</a> earns its keep.</p>
+
+      <h3>Coloured pencils and markers — pick the palette instead</h3>
+      <p>You can layer pencils, but you cannot really mix them, so the size of your set is a hard
+      ceiling. Work backwards from it: set <strong>Colours</strong> to the number of pencils you
+      own, or slightly under, <em>before</em> you generate. Then match each number to its nearest
+      pencil once, and write the pencil's name next to the swatch on your printed legend. A
+      <a href="https://www.amazon.com/s?k=colored+pencil+set+72+artist&amp;tag=YOURTAG-20" target="_blank" rel="noopener">72-pencil set</a> comfortably covers the <code>advanced</code> preset, and a <a href="https://www.amazon.com/s?k=colored+pencil+set+24&amp;tag=YOURTAG-20" target="_blank" rel="noopener">24-pencil set</a> is enough for <code>simple</code> work.</p>
+      <p><a href="https://www.amazon.com/s?k=acrylic+paint+pens+fine+tip&amp;tag=YOURTAG-20" target="_blank" rel="noopener">Acrylic paint pens</a> are opaque and good for the
+      smallest regions and for going back over outlines at the end. Alcohol markers bleed across
+      pencil lines on canvas — keep those for paper.</p>
+
+      <h3>Matching in a shop</h3>
+      <p>Open the legend PNG on your phone, put the brightness to maximum, and hold it against the
+      paint caps. It is crude and it works better than it has any right to.</p>
+
+      <h3>If matching is the bottleneck, use fewer colours</h3>
+      <p>Dropping <strong>Colours</strong> from 24 to 16 costs less in the preview than you would
+      expect and saves a great deal of mixing. The preview panel is there precisely so you can
+      judge that trade before you buy anything.</p>
+    </div>
+  </details>
+
+  <details name="guide">
+    <summary>Getting a good result from a photo</summary>
+    <div class="body">
+      <p>The tool smooths texture before it picks colours, so film grain and skin texture will not
+      turn into noise. What it cannot do is invent shape that the light never showed.</p>
+      <ul>
+        <li><strong>Works well:</strong> strong simple shapes and clear directional light —
+          landscapes, pets, buildings, boldly lit portraits.</li>
+        <li><strong>Works badly:</strong> busy backgrounds, flat overcast light, and fine repeating
+          detail such as distant foliage or a crowd.</li>
+        <li><strong>Portraits:</strong> start on <code>standard</code>. If the face comes out busy,
+          raise <strong>Smallest region</strong> one notch rather than cutting colours — it keeps
+          the skin tones and throws away the fiddly bits.</li>
+        <li><strong>Crop before you upload.</strong> Filling the frame with your subject beats any
+          setting in here.</li>
+      </ul>
+    </div>
+  </details>
+
+  <details name="guide">
+    <summary>Supplies</summary>
+    <div class="body">
+      <p>Search links rather than specific products, so they do not go dead when a listing does.</p>
+      <h3>Essentials</h3>
+      <ul>
+        <li><a href="https://www.amazon.com/s?k=blank+stretched+canvas+16x20+multipack&amp;tag=YOURTAG-20" target="_blank" rel="noopener">Blank stretched canvas, multipack</a></li>
+        <li><a href="https://www.amazon.com/s?k=acrylic+paint+set+24+colors&amp;tag=YOURTAG-20" target="_blank" rel="noopener">Acrylic paint set, 24 colours</a> — covers the <code>simple</code> and <code>standard</code> presets</li>
+        <li><a href="https://www.amazon.com/s?k=acrylic+paint+set+48+colors&amp;tag=YOURTAG-20" target="_blank" rel="noopener">Acrylic paint set, 48+ colours</a> — less mixing on <code>advanced</code></li>
+        <li><a href="https://www.amazon.com/s?k=fine+detail+paint+brush+set+miniature&amp;tag=YOURTAG-20" target="_blank" rel="noopener">Detail brush set</a> — sizes 0, 1 and 2 round, plus a small flat</li>
+        <li><a href="https://www.amazon.com/s?k=graphite+transfer+paper+tracing&amp;tag=YOURTAG-20" target="_blank" rel="noopener">Graphite transfer paper</a></li>
+        <li><a href="https://www.amazon.com/s?k=paint+palette+tray+with+lid&amp;tag=YOURTAG-20" target="_blank" rel="noopener">Palette tray with a lid</a> — acrylic dries fast</li>
+      </ul>
+      <h3>Pencils and pens</h3>
+      <ul>
+        <li><a href="https://www.amazon.com/s?k=colored+pencil+set+72+artist&amp;tag=YOURTAG-20" target="_blank" rel="noopener">Coloured pencil set, 72</a></li>
+        <li><a href="https://www.amazon.com/s?k=colored+pencil+set+24&amp;tag=YOURTAG-20" target="_blank" rel="noopener">Coloured pencil set, 24</a></li>
+        <li><a href="https://www.amazon.com/s?k=acrylic+paint+pens+fine+tip&amp;tag=YOURTAG-20" target="_blank" rel="noopener">Acrylic paint pens, fine tip</a></li>
+      </ul>
+      <h3>Nice to have</h3>
+      <ul>
+        <li><a href="https://www.amazon.com/s?k=mini+projector+for+tracing+art&amp;tag=YOURTAG-20" target="_blank" rel="noopener">Mini projector</a></li>
+        <li><a href="https://www.amazon.com/s?k=embossing+stylus+set+tracing&amp;tag=YOURTAG-20" target="_blank" rel="noopener">Embossing stylus set</a> — kinder on the hand than a ballpoint</li>
+        <li><a href="https://www.amazon.com/s?k=inkjet+printable+canvas+sheets+8.5x11&amp;tag=YOURTAG-20" target="_blank" rel="noopener">Inkjet printable canvas sheets</a></li>
+        <li><a href="https://www.amazon.com/s?k=tabletop+wooden+easel+painting&amp;tag=YOURTAG-20" target="_blank" rel="noopener">Tabletop easel</a></li>
+        <li><a href="https://www.amazon.com/s?k=acrylic+varnish+spray+matte+painting&amp;tag=YOURTAG-20" target="_blank" rel="noopener">Acrylic varnish spray</a> — seal it when you are done</li>
+        <li><a href="https://www.amazon.com/s?k=paint+brush+cleaner+rinse+cup&amp;tag=YOURTAG-20" target="_blank" rel="noopener">Brush cleaner and holder</a></li>
+      </ul>
+      <p class="fine">Links to Amazon above are affiliate search links.</p>
+    </div>
+  </details>
+
+  <p class="fine">Free and MIT licensed. Your photo is processed in this tab and never uploaded.
+  There is also a Python CLI in the
+  <a href="https://github.com/olagon/paintbynumbers" target="_blank" rel="noopener">repository</a>
+  for batch work and 300&nbsp;dpi output.</p>
 </div></footer>
 
 <script src="app.js"></script>

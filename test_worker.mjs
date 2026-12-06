@@ -35,7 +35,7 @@ function test_speckle_collapses() {
 function test_every_region_is_paintable() {
   // The invariant the footer depends on: nothing is drawn that cannot be
   // painted, so "regions" and "numbers placed" are the same number.
-  const w = 300, h = 380;
+  const w = 450, h = 570;
   let s = 7;
   const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
   const px = new Uint8ClampedArray(w * h * 4);
@@ -43,13 +43,17 @@ function test_every_region_is_paintable() {
     const i = (y * w + x) * 4;
     const cx = (x - w / 2) / (w * 0.3), cy = (y - h * 0.45) / (h * 0.35);
     const face = Math.max(0, 1 - (cx * cx + cy * cy));
-    const v = 40 + 150 * face * (1 - 0.35 * (y / h)) + 25 * Math.sin(x * 0.013);
-    const g = (rnd() - 0.5) * 28;                 // grain, stubble, sensor noise
+    let v = 40 + 150 * face * (1 - 0.35 * (y / h)) + 25 * Math.sin(x * 0.013);
+    if (face > 0.02 && cy < -0.25) v -= 70;                       // hair and brow
+    if (y > h * 0.82) v = 30 + 18 * Math.sin(x * 0.05);           // shoulders
+    const stubble = face > 0.05 && cy > 0.35 ? (rnd() - 0.5) * 50 : 0;
+    const g = (rnd() - 0.5) * 28 + stubble;       // grain, sensor noise, stubble
     px[i] = v * 1.06 + g; px[i + 1] = v * 0.93 + g; px[i + 2] = v * 0.84 + g; px[i + 3] = 255;
   }
 
   const n = w * h;
-  const smooth = M.despeckle(px, w, h, 2);
+  let smooth = M.despeckle(px, w, h, 1);
+  smooth = M.flatten(smooth, w, h, 6, 26);
   const lab = M.toLab(smooth, n), rng = M.mulberry32(1);
   const cent = M.kmeans(lab, n, 24, 18, rng);
   const labels = new Int32Array(n);
@@ -65,6 +69,11 @@ function test_every_region_is_paintable() {
 
   const raw = M.components(labels, w, h).n;
   const minArea = Math.max(16, Math.round(n * 0.0007)), minThick = 9;
+  // Exactly the order the worker uses. The trailing merge is load-bearing:
+  // a mode filter can pinch a region in two, so smoothing must never be last.
+  M.smoothLabels(labels, w, h, 24, 2);
+  M.mergeSmall(labels, w, h, minArea, minThick);
+  M.smoothLabels(labels, w, h, 24, 1);
   M.mergeSmall(labels, w, h, minArea, minThick);
 
   const { comp, n: nc } = M.components(labels, w, h);
@@ -79,6 +88,7 @@ function test_every_region_is_paintable() {
   for (let c = 0; c < nc; c++) if (size[c] < minArea || thick[c] < minThick) bad++;
 
   assert.ok(nc < 400, `a portrait should not need ${nc} regions (k-means gave ${raw})`);
+  assert.ok(nc > 8, `flattening collapsed the portrait to ${nc} regions - nothing left to paint`);
   assert.strictEqual(bad, 0, `${bad} of ${nc} drawn regions are too small or too thin to paint`);
   console.log(`  (k-means ${raw} -> ${nc} paintable regions)`);
 }
@@ -98,6 +108,7 @@ function test_despeckle_keeps_edges() {
   assert.strictEqual(at(19, 4), 30, 'edge must not move left');
   assert.strictEqual(at(20, 4), 220, 'edge must not move right');
 }
+
 
 for (const t of [test_merge_does_not_swap, test_speckle_collapses,
                  test_every_region_is_paintable, test_despeckle_keeps_edges]) {
