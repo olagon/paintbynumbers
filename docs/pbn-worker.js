@@ -8,6 +8,46 @@ const mulberry32 = (a) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
+/* A photograph is smooth tone plus fine high-frequency texture: skin grain,
+   stubble, hair, sensor noise. k-means assigns every pixel on its own, so
+   that texture becomes a field of one-pixel label flips - hundreds of
+   thousands of regions nobody can paint. A median filter removes speckle
+   while leaving edges exactly where they are, which a blur would not.
+   Iterating a 3x3 is far cheaper than one wide window and converges toward
+   the flat colour areas this tool needs. */
+function despeckle(rgba, w, h, passes) {
+  if (passes < 1) return rgba;
+  let src = rgba;
+  const win = new Uint8Array(9);
+  for (let pass = 0; pass < passes; pass++) {
+    const out = new Uint8ClampedArray(src.length);
+    for (let y = 0; y < h; y++) {
+      const y0 = y > 0 ? y - 1 : 0, y1 = y < h - 1 ? y + 1 : h - 1;
+      for (let x = 0; x < w; x++) {
+        const x0 = x > 0 ? x - 1 : 0, x1 = x < w - 1 ? x + 1 : w - 1;
+        const o = (y * w + x) * 4;
+        for (let ch = 0; ch < 3; ch++) {
+          let m = 0;
+          for (let yy = y0; yy <= y1; yy++) {
+            const row = yy * w;
+            for (let xx = x0; xx <= x1; xx++) win[m++] = src[(row + xx) * 4 + ch];
+          }
+          for (let i = 1; i < m; i++) {           // insertion sort, m <= 9
+            const v = win[i];
+            let j = i - 1;
+            while (j >= 0 && win[j] > v) { win[j + 1] = win[j]; j--; }
+            win[j + 1] = v;
+          }
+          out[o + ch] = win[m >> 1];
+        }
+        out[o + 3] = 255;
+      }
+    }
+    src = out;
+  }
+  return src;
+}
+
 /* sRGB -> CIE L*a*b* (D65). Clustering in Lab groups colours the way an eye
    does rather than the way a monitor does, which is the single biggest
    quality difference versus naive RGB quantization. */
@@ -97,25 +137,32 @@ function components(labels, w, h) {
    tall, which pass any area test and cannot be painted. Thickness is the
    peak of the distance transform inside the region. Repeated, because
    merging creates new neighbours. */
-function mergeSmall(labels, w, h, minArea, minThick, passes = 4) {
+function mergeSmall(labels, w, h, minArea, minThick, passes = 6) {
+  const n0 = w * h;
   for (let pass = 0; pass < passes; pass++) {
     const { comp, n } = components(labels, w, h);
     const dist = distanceToEdge(comp, w, h);
-    const size = new Int32Array(n), thick = new Float32Array(n);
-    for (let i = 0; i < w * h; i++) {
+    const size = new Int32Array(n), thick = new Float32Array(n), clab = new Int32Array(n);
+    for (let i = 0; i < n0; i++) {
       const c = comp[i];
-      size[c]++;
+      size[c]++; clab[c] = labels[i];
       if (dist[i] > thick[c]) thick[c] = dist[i];
     }
+    const ok = (c) => size[c] >= minArea && thick[c] >= minThick;
 
+    /* Tally the shared border by neighbouring COMPONENT, not by label. The
+       old code tallied labels and rewrote every failing region at once from
+       the pre-merge map, so two adjacent failing regions each adopted the
+       other's label and simply swapped - the picture came back identical and
+       the speckle never went away. */
     const tally = new Map();
-    for (let i = 0; i < w * h; i++) {
+    for (let i = 0; i < n0; i++) {
       const c = comp[i];
-      if (size[c] >= minArea && thick[c] >= minThick) continue;
+      if (ok(c)) continue;
       let t = tally.get(c);
       if (!t) { t = new Map(); tally.set(c, t); }
       const x = i % w, y = (i / w) | 0;
-      const add = (j) => { if (comp[j] !== c) t.set(labels[j], (t.get(labels[j]) || 0) + 1); };
+      const add = (j) => { const d = comp[j]; if (d !== c) t.set(d, (t.get(d) || 0) + 1); };
       if (x > 0) add(i - 1);
       if (x < w - 1) add(i + 1);
       if (y > 0) add(i - w);
@@ -123,16 +170,39 @@ function mergeSmall(labels, w, h, minArea, minThick, passes = 4) {
     }
     if (!tally.size) break;
 
-    const winner = new Map();
+    /* Union into the neighbour sharing the longest border, preferring one
+       that survives. Resolving the chains with union-find before touching a
+       single pixel is what makes a merge a merge: a region can only ever end
+       up carrying a survivor's colour, never another reject's. */
+    const parent = new Int32Array(n);
+    for (let c = 0; c < n; c++) parent[c] = c;
+    const find = (c) => { while (parent[c] !== c) c = parent[c] = parent[parent[c]]; return c; };
+
+    let merged = 0;
     for (const [c, t] of tally) {
-      let best = -1, bc = 0;
-      for (const [l, ct] of t) if (ct > bc) { bc = ct; best = l; }
-      if (best >= 0) winner.set(c, best);
+      let keep = -1, kc = 0, any = -1, ac = 0;
+      for (const [d, ct] of t) {
+        if (ct > ac) { ac = ct; any = d; }
+        if (ct > kc && ok(d)) { kc = ct; keep = d; }
+      }
+      const target = keep >= 0 ? keep : any;
+      if (target < 0) continue;
+      const a = find(c), b = find(target);
+      if (a !== b) { parent[a] = b; merged++; }
     }
-    if (!winner.size) break;
-    for (let i = 0; i < w * h; i++) {
-      const v = winner.get(comp[i]);
-      if (v !== undefined) labels[i] = v;
+    if (!merged) break;
+
+    // Each tree holds at most one survivor; its colour wins, else the biggest.
+    const bigSize = new Int32Array(n), bigLab = new Int32Array(n).fill(-1);
+    const okSize = new Int32Array(n), okLab = new Int32Array(n).fill(-1);
+    for (let c = 0; c < n; c++) {
+      const r = find(c);
+      if (size[c] > bigSize[r]) { bigSize[r] = size[c]; bigLab[r] = clab[c]; }
+      if (ok(c) && size[c] > okSize[r]) { okSize[r] = size[c]; okLab[r] = clab[c]; }
+    }
+    for (let i = 0; i < n0; i++) {
+      const r = find(comp[i]);
+      labels[i] = okLab[r] >= 0 ? okLab[r] : bigLab[r];
     }
   }
 }
@@ -175,8 +245,13 @@ self.onmessage = (e) => {
   const n = w * h;
   const post = (stage) => self.postMessage({ stage });
 
+  post('Smoothing texture');
+  // Stronger smoothing for the coarser presets: minThick is already the
+  // "how big must a paintable shape be" knob, so reuse it instead of adding one.
+  const smooth = despeckle(rgba, w, h, Math.max(1, Math.min(4, Math.round(minThick / 5))));
+
   post('Reading colours');
-  const lab = toLab(rgba, n);
+  const lab = toLab(smooth, n);
 
   // Fit on a sample for speed, then assign every pixel.
   const rng = mulberry32(seed);
@@ -210,7 +285,7 @@ self.onmessage = (e) => {
   const acc = new Float64Array(colors * 3), cnt = new Int32Array(colors);
   for (let i = 0; i < n; i++) {
     const c = labels[i];
-    acc[c * 3] += rgba[i * 4]; acc[c * 3 + 1] += rgba[i * 4 + 1]; acc[c * 3 + 2] += rgba[i * 4 + 2];
+    acc[c * 3] += smooth[i * 4]; acc[c * 3 + 1] += smooth[i * 4 + 1]; acc[c * 3 + 2] += smooth[i * 4 + 2];
     cnt[c]++;
   }
   const remap = new Int32Array(colors).fill(-1);
@@ -284,7 +359,7 @@ self.onmessage = (e) => {
 
   self.postMessage(
     { done: true, template, screen, preview, outW, outH, dispW, dispH, aw: w, ah: h,
-      palette, marks, regions: marks.length },
+      palette, marks, regions: nc, numbered: marks.length },
     [template.buffer, screen.buffer, preview.buffer]
   );
 };

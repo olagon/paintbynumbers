@@ -171,7 +171,11 @@ function draw(d, inW, inH) {
   fg.putImageData(new ImageData(d.template, d.outW, d.outH), 0, 0);
   numbers(fg, d.marks, d.aw, d.ah, d.outW, d.outH);
 
-  $('stat').innerHTML = `<b>${d.palette.length}</b> colours · <b>${d.regions}</b> numbered regions`;
+  // Count what is DRAWN, not what got a number. These used to differ by
+  // hundreds of thousands and the footer reported the smaller one.
+  const unnumbered = d.regions - d.numbered;
+  $('stat').innerHTML = `<b>${d.palette.length}</b> colours · <b>${d.regions}</b> numbered regions`
+    + (unnumbered ? ` <span style="color:#b4331f">· ${unnumbered} unnumbered</span>` : '');
   $('dims').textContent = `${inW}×${inH} in @ ${DPI} dpi — ${d.outW}×${d.outH} px`;
 
   $('chips').innerHTML = d.palette.map((p, i) =>
