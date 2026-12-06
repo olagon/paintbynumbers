@@ -86,9 +86,11 @@ The photo matters more than any flag. What works:
 - **One clear subject**, large in the frame.
 - **High resolution** — 2000px on the long side or better.
 
-Faces are the hard case. Skin needs 5–8 of your colors just for the gradients,
-so use `--preset advanced` for portraits, or crop to head-and-shoulders so the
-face gets more of the palette.
+Faces want **fewer** colors, not more — the opposite of what seems obvious.
+Skin is one long gradient, so past a point every extra color buys another
+contour ring rather than more likeness: at 24 a face turns to mush, and the
+same photo at 7 is clearly a person. Start at `--preset simple` and go down
+from there with `--colors`. Cropping to head-and-shoulders helps too.
 
 If the output looks too fussy, raise `--flatten` first and `--smooth` second.
 If it looks too blobby, lower
@@ -251,7 +253,12 @@ point these at a real tag.
    unpaintable template.
 7. Place each number at the region's most interior point (the peak of a distance
    transform), sized to fit inside the region.
-8. Upscale the label map to print resolution and draw the outlines.
+8. Upscale the label map to print resolution and draw the outlines, weighting
+   each line by how far apart the two colors either side of it actually are.
+   Drawn all the same weight, the edge of a leaf and a ten-percent ripple in
+   the water behind it look identical and the subject disappears into its
+   background. The threshold is a percentile of the distances really present,
+   so it adapts to the photo rather than needing a magic number.
 
 [`pbn.py`](pbn.py) and [`docs/pbn-worker.js`](docs/pbn-worker.js) run the same
 pipeline — one for the CLI, one in a Web Worker for the browser. No ML models,

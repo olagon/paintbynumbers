@@ -417,23 +417,66 @@ self.onmessage = (e) => {
      size so outlines stay crisp. Rendered twice: once at print size for the
      download, once at screen size — a 2px line on a 1650px canvas averages
      away to nothing when the browser scales it down to phone width. */
+  /* Line hierarchy. Drawn all the same weight, the edge of a leaf and a
+     ten-percent ripple in the water behind it look identical and the subject
+     disappears into its background - measured on a photo of a plant in water,
+     where the template was technically clean and completely unreadable. So
+     measure how far apart the two colours either side of a boundary actually
+     are, and give the big jumps a heavier, darker line. The cut is a
+     percentile of the distances really present, so it adapts to the photo
+     instead of needing a magic number that suits only one kind of picture. */
+  const K = palette.length;
+  const plab = toLab(Uint8ClampedArray.from(palette.flatMap((p) => [p[0], p[1], p[2], 255])), K);
+  const gap = new Float32Array(K * K);
+  for (let i = 0; i < K; i++) for (let j = 0; j < K; j++) {
+    const dL = plab[i * 3] - plab[j * 3], da = plab[i * 3 + 1] - plab[j * 3 + 1],
+          db = plab[i * 3 + 2] - plab[j * 3 + 2];
+    gap[i * K + j] = Math.sqrt(dL * dL + da * da + db * db);
+  }
+
   const renderTemplate = (tw, th, lw) => {
     const out = new Uint8ClampedArray(tw * th * 4).fill(255);
     const fx = w / tw, fy = h / th, pad = Math.max(0, lw - 1);
+    const strength = new Float32Array(tw * th);
+    const hist = new Int32Array(256);
+    let edges = 0;
+
     for (let y = 0; y < th; y++) {
       const row = Math.min(h - 1, (y * fy) | 0) * w;
       for (let x = 0; x < tw; x++) {
-        const c = labels[row + Math.min(w - 1, (x * fx) | 0)];
+        const cx = Math.min(w - 1, (x * fx) | 0);
+        const c = labels[row + cx];
         const right = x < tw - 1 ? labels[row + Math.min(w - 1, ((x + 1) * fx) | 0)] : c;
         const down = y < th - 1
-          ? labels[Math.min(h - 1, ((y + 1) * fy) | 0) * w + Math.min(w - 1, (x * fx) | 0)] : c;
+          ? labels[Math.min(h - 1, ((y + 1) * fy) | 0) * w + cx] : c;
         if (right === c && down === c) continue;
-        for (let dy = -pad; dy <= pad; dy++) for (let dx = -pad; dx <= pad; dx++) {
-          const nx = x + dx, ny = y + dy;
-          if (nx < 0 || ny < 0 || nx >= tw || ny >= th) continue;
-          const q = (ny * tw + nx) * 4;
-          out[q] = 40; out[q + 1] = 40; out[q + 2] = 46;
-        }
+        let g = right === c ? 0 : gap[c * K + right];
+        if (down !== c) { const d = gap[c * K + down]; if (d > g) g = d; }
+        strength[y * tw + x] = g;
+        hist[Math.min(255, g | 0)]++;
+        edges++;
+      }
+    }
+    if (!edges) return out;
+
+    let seen = 0, cut = 0;
+    const want = edges * 0.65;
+    for (let b = 0; b < 256; b++) { seen += hist[b]; if (seen >= want) { cut = b; break; } }
+
+    // Faint lines first, so a heavy one is never painted over by its neighbour.
+    for (let i = 0; i < tw * th; i++) {
+      if (strength[i] > 0 && strength[i] < cut) {
+        const q = i * 4;
+        out[q] = 150; out[q + 1] = 150; out[q + 2] = 156;
+      }
+    }
+    for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) {
+      if (strength[y * tw + x] < cut || strength[y * tw + x] === 0) continue;
+      for (let dy = -pad; dy <= pad; dy++) for (let dx = -pad; dx <= pad; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= tw || ny >= th) continue;
+        const q = (ny * tw + nx) * 4;
+        out[q] = 30; out[q + 1] = 30; out[q + 2] = 36;
       }
     }
     return out;

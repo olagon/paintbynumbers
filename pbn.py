@@ -219,14 +219,34 @@ def render(labels, palette, spots, out_size, line_width):
     w, h = out_size
     big = np.asarray(Image.fromarray(labels.astype(np.uint8)).resize((w, h), Image.NEAREST))
 
-    edges = np.zeros((h, w), bool)
-    edges[:-1] |= big[:-1] != big[1:]
-    edges[:, :-1] |= big[:, :-1] != big[:, 1:]
+    # Line hierarchy. Without it every boundary is drawn the same weight, so
+    # the edge of a leaf and a ten-percent ripple in the water behind it look
+    # identical and the subject disappears into the background. Measure how
+    # far apart the two colours either side of a boundary really are, and give
+    # the big jumps a heavier line. The threshold is a percentile of the
+    # distances actually present, so it adapts to the photo instead of needing
+    # a magic number that only suits one kind of picture.
+    lab = rgb_to_lab(palette[None, :, :].astype(np.float32) / 255.0)[0]
+    gap = np.linalg.norm(lab[:, None, :] - lab[None, :, :], axis=2)
+
+    strength = np.zeros((h, w), np.float32)
+    v = gap[big[:-1], big[1:]]
+    np.maximum(strength[:-1], v, out=strength[:-1])
+    np.maximum(strength[1:], v, out=strength[1:])
+    v = gap[big[:, :-1], big[:, 1:]]
+    np.maximum(strength[:, :-1], v, out=strength[:, :-1])
+    np.maximum(strength[:, 1:], v, out=strength[:, 1:])
+
+    edges = strength > 0
+    cut = np.percentile(strength[edges], 65) if edges.any() else 0.0
+    strong, weak = edges & (strength >= cut), edges & (strength < cut)
     if line_width > 1:
-        edges = ndimage.binary_dilation(edges, np.ones((line_width, line_width), bool))
+        strong = ndimage.binary_dilation(strong, np.ones((line_width, line_width), bool))
+        weak &= ~strong
 
     template = np.full((h, w, 3), 255, np.uint8)
-    template[edges] = 40
+    template[weak] = 150
+    template[strong] = 30
     template = Image.fromarray(template)
 
     scale = w / labels.shape[1]
