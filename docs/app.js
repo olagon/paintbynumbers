@@ -13,7 +13,27 @@ const DETAIL_NAME = ['tiny', 'small', 'medium', 'large', 'very large'];
 let source = null;        // ImageBitmap or HTMLCanvasElement
 let worker = null;
 let timer = null;
+let runToken = 0;         // so a slow start cannot draw over a newer request
 const urls = [];
+
+/* Start the worker from a copy we fetched ourselves rather than from its path.
+
+   `new Worker('pbn-worker.js')` takes whatever is in the HTTP cache, and
+   GitHub Pages serves this with a ten-minute max-age - so a returning visitor
+   runs the previous pipeline behind the current page. It cost three wrong
+   readings to notice that during a deploy, and it is only cosmetic while the
+   two halves still agree about their messages; the day a field is renamed it
+   becomes a page that half works and shows nothing wrong. Revalidating costs
+   one request that normally comes back 304.
+
+   Both ways this can fail end up back on the plain path, because a possibly
+   stale worker beats no worker: the fetch itself can be refused, and a page
+   served under `worker-src 'self'` will take the fetch and then refuse to
+   start a worker from a blob. */
+const workerURL = fetch('pbn-worker.js', { cache: 'no-cache' })
+  .then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.status))))
+  .then((src) => URL.createObjectURL(new Blob([src], { type: 'text/javascript' })))
+  .catch(() => 'pbn-worker.js');
 
 /* A sample so the page shows what it does before you've picked anything.
    Drawn here rather than shipped as a file: smooth gradients posterize well,
@@ -213,10 +233,16 @@ function link(el, blob, name) {
   el.download = name;
 }
 
-function run() {
+async function run() {
   if (!source) return;
+  const token = ++runToken;
   if (worker) worker.terminate();           // latest request wins
   urls.splice(0).forEach(URL.revokeObjectURL);
+  $('stat').textContent = 'Working…';
+
+  // Resolved after the first call, but the first one is a real round trip.
+  const url = await workerURL;
+  if (token !== runToken) return;           // a newer run overtook this one
 
   const [a, b] = $('size').value.split('x').map(Number);
   const land = $('orient').querySelector('[data-o="land"]').getAttribute('aria-pressed') === 'true';
@@ -233,9 +259,11 @@ function run() {
   const dispW = Math.round(Math.min(1500, css * Math.min(2, devicePixelRatio || 1) * 1.4));
   const dispH = Math.round(dispW * inH / inW);
 
-  $('stat').textContent = 'Working…';
-
-  worker = new Worker('pbn-worker.js');
+  try {
+    worker = new Worker(url);
+  } catch {
+    worker = new Worker('pbn-worker.js');   // a CSP that refuses blob workers
+  }
   worker.onmessage = (e) => {
     const d = e.data;
     if (d.stage) { $('stat').textContent = d.stage + '…'; return; }
