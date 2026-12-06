@@ -1,0 +1,4 @@
+# The web app has to live in docs/ for GitHub Pages to serve it, and Linguist
+# treats docs/ as documentation by default - so the language bar read "100%
+# Python" while most of the repository was JavaScript. Count it.
+docs/** linguist-documentation=false

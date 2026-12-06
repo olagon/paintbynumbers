@@ -274,6 +274,83 @@ def legend(palette, size=110, cols=6):
     return img
 
 
+def matcher(palette, dpi: int = 150, paper=(8.5, 11.0)):
+    """Printable sheets for matching real paint to the numbers.
+
+    Each chip is half printed color and half bare paper. You mix a paint and
+    lay it in the empty half so the two meet along a hard edge, because the
+    eye is far better at judging a join than two patches with a gap between
+    them. There is a line to record what you used and another for the recipe,
+    since hitting the same batch twice is the part that catches people out.
+
+    Returns a list of pages.
+    """
+    W, H = int(paper[0] * dpi), int(paper[1] * dpi)
+    m = int(0.5 * dpi)
+    cols, gut = 3, int(0.16 * dpi)
+    cw = (W - 2 * m - gut * (cols - 1)) // cols
+    sw_h = int(0.72 * dpi)
+    rule = int(0.20 * dpi)
+    chip_h = sw_h + int(0.07 * dpi) + 2 * rule
+    gap_y = int(0.15 * dpi)
+    head = int(0.78 * dpi)
+    rows = max(1, (H - 2 * m - head) // (chip_h + gap_y))
+    per = cols * rows
+
+    f_small = font(int(0.085 * dpi))
+    f_mono = font(int(0.095 * dpi))
+    f_title = font(int(0.20 * dpi))
+    f_note = font(int(0.088 * dpi))
+
+    pages = []
+    total = -(-len(palette) // per)
+    for pg, start in enumerate(range(0, len(palette), per)):
+        img = Image.new("RGB", (W, H), "white")
+        d = ImageDraw.Draw(img)
+        d.text((m, m), f"Paint matcher - {len(palette)} colors", font=f_title, fill=(20, 20, 24))
+        d.text((m, m + int(0.26 * dpi)),
+               "Mix a paint and lay it in the empty half of a chip, so the two colors meet along "
+               "the middle line.", font=f_note, fill=(70, 70, 80))
+        d.text((m, m + int(0.40 * dpi)),
+               "A join is far easier to judge than two patches with a gap. Printed swatches shift "
+               "with printer, ink and paper,", font=f_note, fill=(70, 70, 80))
+        d.text((m, m + int(0.52 * dpi)),
+               "so treat them as a close target, not a reference - and print this at 100%, not "
+               "\"fit to page\".", font=f_note, fill=(70, 70, 80))
+
+        for k, idx in enumerate(range(start, min(start + per, len(palette)))):
+            c = tuple(int(v) for v in palette[idx])
+            x = m + (k % cols) * (cw + gut)
+            y = m + head + (k // cols) * (chip_h + gap_y)
+
+            half = cw // 2
+            d.rectangle([x, y, x + half, y + sw_h], fill=c)
+            d.rectangle([x, y, x + cw, y + sw_h], outline=(130, 130, 138), width=1)
+            # Ticks instead of a full divider: the join has to stay clean, but
+            # you still need to see which half to paint.
+            for ty in (y, y + sw_h):
+                d.line([x + half, ty, x + half, ty + (6 if ty == y else -6)],
+                       fill=(130, 130, 138), width=1)
+
+            ty = y + sw_h + int(0.05 * dpi)
+            d.text((x, ty), f"{idx + 1}", font=f_mono, fill=(20, 20, 24))
+            d.text((x + int(0.17 * dpi), ty),
+                   f"#{c[0]:02X}{c[1]:02X}{c[2]:02X}   {c[0]},{c[1]},{c[2]}",
+                   font=f_mono, fill=(70, 70, 80))
+            for r, label in enumerate(("paint", "mix")):
+                ly = ty + int(0.17 * dpi) + r * rule
+                d.text((x, ly), label, font=f_small, fill=(140, 140, 148))
+                lx = x + int(0.32 * dpi)
+                d.line([lx, ly + int(0.09 * dpi), x + cw, ly + int(0.09 * dpi)],
+                       fill=(190, 190, 198), width=1)
+
+        if total > 1:
+            d.text((W - m, H - m), f"{pg + 1} / {total}", font=f_small,
+                   fill=(140, 140, 148), anchor="rs")
+        pages.append(img)
+    return pages
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Turn a photo into a paint-by-numbers template.")
     p.add_argument("photo", type=Path)
@@ -284,6 +361,8 @@ def main(argv=None) -> int:
     p.add_argument("--size", default="11x14", help="canvas size in inches, e.g. 11x14")
     p.add_argument("--dpi", type=int, default=150, help="150 for home printing, 300 for a print shop")
     p.add_argument("--smooth", type=int, default=3, help="median filter radius; raise to simplify detail")
+    p.add_argument("--paper", choices=("letter", "a4"), default="letter",
+                   help="paper size for the paint matcher sheet")
     p.add_argument("--flatten", type=int, default=None,
                    help="edge-preserving flatten passes; default scales with the preset")
     p.add_argument("--line-width", type=int, help="outline thickness in pixels (default scales with --dpi)")
@@ -332,6 +411,10 @@ def main(argv=None) -> int:
     template.save(a.out / f"{stem}_template.pdf", resolution=a.dpi)
     preview.save(a.out / f"{stem}_preview.png", dpi=(a.dpi, a.dpi))
     legend(palette).save(a.out / f"{stem}_legend.png")
+    sheets = matcher(palette, a.dpi, (8.27, 11.69) if a.paper == "a4" else (8.5, 11.0))
+    sheets[0].save(a.out / f"{stem}_matcher.pdf", resolution=a.dpi,
+                   save_all=True, append_images=sheets[1:])
+    sheets[0].save(a.out / f"{stem}_matcher.png", dpi=(a.dpi, a.dpi))
     with open(a.out / f"{stem}_palette.csv", "w", newline="") as f:
         wr = csv.writer(f)
         wr.writerow(["number", "hex", "r", "g", "b"])

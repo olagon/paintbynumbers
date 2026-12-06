@@ -189,6 +189,24 @@ function draw(d, inW, inH) {
   const csv = 'number,hex,r,g,b\n' + d.palette.map((p, i) => `${i + 1},${hex(p)},${p[0]},${p[1]},${p[2]}`).join('\n') + '\n';
   link($('dlCsv'), new Blob([csv], { type: 'text/csv' }), 'palette.csv');
 
+  /* Paint matcher. Each chip is half printed colour and half bare paper: you
+     mix a paint and lay it in the empty half so the two meet along a hard
+     edge, because the eye judges a join far better than two patches with a
+     gap. Built as a print stylesheet rather than a generated PDF - the
+     browser's own Save as PDF gets the physical size right, and shipping a
+     PDF library to draw rectangles would be silly. */
+  $('matcher').innerHTML =
+    `<h1>Paint matcher &mdash; ${d.palette.length} colours</h1>` +
+    `<p class="mnote">Mix a paint and lay it in the empty half of a chip, so the two colours ` +
+    `meet along the middle line. A join is far easier to judge than two patches with a gap.</p>` +
+    `<p class="mnote">Printed swatches shift with printer, ink and paper, so treat them as a ` +
+    `close target rather than a reference. Print at 100%, not &ldquo;fit to page&rdquo;.</p>` +
+    '<div class="mgrid">' + d.palette.map((p, i) =>
+      `<div class="mchip"><div class="msw"><b style="background:${hex(p)}"></b><b></b></div>` +
+      `<div class="mmeta"><em>${i + 1}</em>&nbsp; ${hex(p)}&nbsp; ${p[0]},${p[1]},${p[2]}</div>` +
+      '<div class="mrule"><i>paint</i><u></u></div><div class="mrule"><i>mix</i><u></u></div></div>'
+    ).join('') + '</div>';
+
   // Clicking a canvas opens it full size; the template opens the print version.
   tpl.onclick = () => full.toBlob((b) => window.open(URL.createObjectURL(b), '_blank'));
   pre.onclick = () => pre.toBlob((b) => window.open(URL.createObjectURL(b), '_blank'));
@@ -211,6 +229,7 @@ async function load(src) {
 $('colors').oninput = () => { $('colorsVal').textContent = $('colors').value; schedule(); };
 $('detail').oninput = () => { $('detailVal').textContent = DETAIL_NAME[+$('detail').value - 1]; schedule(); };
 $('size').onchange = schedule;
+$('dlMatch').onclick = () => window.print();
 
 $('preset').onclick = (e) => {
   const b = e.target.closest('button');

@@ -151,6 +151,35 @@ footer summary:hover{color:var(--accent)}
 .swatchnote{display:flex;gap:10px;align-items:flex-start;background:var(--sunken);
   border-radius:var(--r);padding:12px 14px;margin:14px 0;max-width:68ch}
 .swatchnote p{margin:0;font-size:13px}
+#dlMatch{font:inherit}
+#matcher{display:none}
+/* The matcher is printed, never shown on screen: the browser's own
+   "Save as PDF" is the export, which keeps the sheet at true physical size
+   with no PDF library to ship. Sizes are in inches for that reason. */
+@media print{
+  @page{size:Letter;margin:0.5in}
+  body>*{display:none!important}
+  #matcher{display:block!important}
+  /* Browsers drop background colours when printing unless told otherwise,
+     and a swatch sheet with no swatches on it is worth nothing. */
+  #matcher,#matcher *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #matcher{font-family:'Inter',system-ui,sans-serif;color:#15171f;background:#fff}
+  #matcher h1{font-family:'Archivo',system-ui,sans-serif;font-size:19pt;margin:0 0 7pt}
+  #matcher .mnote{font-size:8.4pt;line-height:1.45;color:#555;margin:0}
+  #matcher .mgrid{display:grid;grid-template-columns:repeat(3,1fr);
+    gap:0.17in 0.16in;margin-top:0.26in}
+  #matcher .mchip{break-inside:avoid}
+  #matcher .msw{height:0.72in;border:1px solid #8a8a92;display:grid;
+    grid-template-columns:1fr 1fr}
+  #matcher .msw b{display:block}
+  #matcher .mmeta{font-family:'IBM Plex Mono',ui-monospace,monospace;
+    font-size:8pt;margin-top:4pt;color:#444}
+  #matcher .mmeta em{font-style:normal;color:#15171f;font-weight:500}
+  #matcher .mrule{display:flex;align-items:flex-end;gap:5pt;margin-top:8pt;
+    font-size:7pt;color:#9a9aa2}
+  #matcher .mrule i{font-style:normal;width:0.26in}
+  #matcher .mrule u{flex:1;text-decoration:none;border-bottom:1px solid #c2c2ca;height:0.13in}
+}
 </style>
 </head>
 <body>
@@ -178,14 +207,17 @@ footer summary:hover{color:var(--accent)}
         <label class="k">Difficulty</label>
         <div class="seg" id="preset" role="group" aria-label="Difficulty">
           <button type="button" data-p="simple" aria-pressed="false">Simple</button>
-          <button type="button" data-p="standard" aria-pressed="true">Standard</button>
+          <button type="button" data-p="standard" aria-pressed="false">Standard</button>
           <button type="button" data-p="advanced" aria-pressed="false">Advanced</button>
         </div>
       </div>
 
       <div class="field">
-        <div class="row"><label class="k" for="colors">Colours</label><span class="val" id="colorsVal">24</span></div>
-        <input type="range" id="colors" min="4" max="48" step="1" value="24">
+        <div class="row"><label class="k" for="colors">Colours</label><span class="val" id="colorsVal">6</span></div>
+        <!-- Opens at 6. Photographs read better with far fewer colours than seems
+             plausible: a face at 24 is mush and the same face at 7 is a person.
+             No preset is pressed at load because this pairing is not one. -->
+        <input type="range" id="colors" min="4" max="48" step="1" value="6">
       </div>
 
       <div class="field">
@@ -237,6 +269,7 @@ footer summary:hover{color:var(--accent)}
       <a id="dlPre" download="preview.png" href="#">Preview PNG</a>
       <a id="dlLeg" download="legend.png" href="#">Legend PNG</a>
       <a id="dlCsv" download="palette.csv" href="#">Palette CSV</a>
+      <button type="button" id="dlMatch">Paint Matcher PDF</button>
     </div>
 
     <div class="chips" id="chips"></div>
@@ -275,7 +308,12 @@ footer summary:hover{color:var(--accent)}
   <details name="guide">
     <summary>Matching paint, pencils and pens to the numbers</summary>
     <div class="body">
-      <p>Download <strong>Palette CSV</strong> for the exact hex and RGB of every number, or
+      <p>Hit <strong>Paint Matcher PDF</strong> and print it. Every chip is half printed colour
+      and half bare paper: mix a paint and lay it in the empty half so the two meet along a hard
+      edge. The eye is far better at judging a join than two patches with a gap, which is why they
+      touch. There is a line to record the paint and another for the recipe, since hitting the same
+      batch twice is the part that catches people out.</p>
+      <p>Or take <strong>Palette CSV</strong> for the exact hex and RGB of every number, and
       <strong>Legend PNG</strong> for the same thing as printable swatches. Those values are the
       average of the real pixels in <em>your</em> photo, so they are a target to hit — not a
       product you can order by name.</p>
@@ -384,6 +422,8 @@ footer summary:hover{color:var(--accent)}
   <a href="https://github.com/olagon/paintbynumbers" target="_blank" rel="noopener">repository</a>
   for batch work and 300&nbsp;dpi output.</p>
 </div></footer>
+
+<div id="matcher" aria-hidden="true"></div>
 
 <script src="app.js"></script>
 </body>

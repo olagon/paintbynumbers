@@ -35,6 +35,7 @@ You get five files in `out/`:
 | `*_preview.png` | the finished look — keep it next to you while painting |
 | `*_legend.png` | numbered swatches with hex codes |
 | `*_palette.csv` | the same palette as data, for color-matching apps |
+| `*_matcher.pdf` | print it and mix paint directly against each swatch |
 
 ### Install
 
@@ -197,6 +198,16 @@ picks once you've tried a few brands.
 - [Brush cleaner and holder](https://www.amazon.com/s?k=paint+brush+cleaner+rinse+cup&tag=YOURTAG-20)
 
 ### Matching paint to the numbers
+
+Print `*_matcher.pdf` (`--paper a4` if you are not on US Letter). Every chip is
+half printed color and half bare paper: mix a paint and lay it in the empty
+half so the two meet along a hard edge. The eye is far better at judging a
+join than two patches with a gap between them, which is why they touch. There
+is a line to record the paint and another for the recipe, since hitting the
+same batch twice is the part that catches people out.
+
+Printed swatches shift with printer, ink and paper, so treat the sheet as a
+close target rather than a reference.
 
 `*_palette.csv` gives you the exact hex for every color. Three ways to use it:
 
