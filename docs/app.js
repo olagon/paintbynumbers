@@ -18,39 +18,149 @@ const urls = [];
 /* A sample so the page shows what it does before you've picked anything.
    Drawn here rather than shipped as a file: smooth gradients posterize well,
    which is exactly what this tool is for. */
-function sampleImage() {
-  const S = 1400, c = document.createElement('canvas');
-  c.width = c.height = S;
-  const g = c.getContext('2d');
-  const hz = S * 0.54;
+/* The sample: an ulu leaf and fruit, drawn rather than photographed.
 
-  const sky = g.createLinearGradient(0, 0, 0, hz);
-  sky.addColorStop(0, '#15215c'); sky.addColorStop(0.42, '#6b4a86');
-  sky.addColorStop(0.74, '#d4714f'); sky.addColorStop(1, '#f2b45e');
-  g.fillStyle = sky; g.fillRect(0, 0, S, hz);
+   Everything learned from running real photographs through this says the same
+   thing - printed kits are cut from artwork that is already flat fields of
+   colour, and a photograph never is. So the sample is built the way such
+   artwork is built: large flat planes, one hard light direction, a deliberate
+   palette of eight well-separated colours, and a key line around each shape.
+   It is meant to survive being reduced to six, and to be worth hanging. */
+const ULU = {
+  night: '#16343a', glow: '#27565a', back: '#1d3d24', shade: '#2f6b34',
+  lit: '#5a9442', fruit: '#93b544', pale: '#cfd98a', ink: '#0d1a1c',
+};
 
-  const sun = g.createRadialGradient(S * 0.62, hz * 0.80, 0, S * 0.62, hz * 0.80, S * 0.16);
-  sun.addColorStop(0, '#fff2cf'); sun.addColorStop(0.35, '#ffd88a'); sun.addColorStop(1, 'rgba(255,200,120,0)');
-  g.fillStyle = sun; g.fillRect(0, 0, S, hz);
+/* An ulu leaf, built properly on the third try.
 
-  const water = g.createLinearGradient(0, hz, 0, S);
-  water.addColorStop(0, '#c4794f'); water.addColorStop(0.3, '#6a4a74');
-  water.addColorStop(1, '#1b2347');
-  g.fillStyle = water; g.fillRect(0, hz, S, S - hz);
+   It is pinnate: lobes attach at intervals ALONG a midrib, angled forward,
+   each tapering from a broad base to a point, with the sinus between them
+   cut nearly to the rib. Two earlier attempts got this wrong in opposite
+   directions - a width function along the midrib gave small scalloped bumps
+   on a stick, and round-capped strokes gave constant-width sausages
+   radiating from one point, a palm fan. Only a real polygon tapers, because
+   the lobe tip is a single point. */
+function uluLeafPath(g, L, W, n) {
+  const sinus = W * 0.17;                               // how close the cut comes to the rib
+  /* Lobe length against lobe base is what decides whether this reads as ulu
+     or as an olive branch. The base is fixed at L/n by the spacing, so the
+     length has to stay near twice it - slender lobes looked like separate
+     leaflets on a stem. */
+  const lobeLen = (u) => W * (0.46 + 0.54 * Math.sin(Math.PI * Math.pow(u, 0.78)));
+  const lobeAng = (u) => 1.16 - 0.74 * u;               // splayed at the base, forward at the tip
 
-  const streak = g.createLinearGradient(0, hz, 0, S * 0.92);
-  streak.addColorStop(0, 'rgba(255,214,140,.85)'); streak.addColorStop(1, 'rgba(255,190,110,0)');
-  g.fillStyle = streak;
-  g.beginPath(); g.moveTo(S * 0.56, hz); g.lineTo(S * 0.68, hz); g.lineTo(S * 0.80, S * 0.92); g.lineTo(S * 0.44, S * 0.92);
-  g.closePath(); g.fill();
-
-  const ridge = (pts, fill) => {
-    g.fillStyle = fill; g.beginPath(); g.moveTo(0, hz);
-    pts.forEach(([x, y]) => g.lineTo(x * S, hz - y * S));
-    g.lineTo(S, hz); g.closePath(); g.fill();
+  const side = (sgn) => {
+    const seq = [];
+    for (let i = 0; i < n; i++) {
+      const ts = i / n, ta = (i + 0.5) / n;
+      seq.push([ts * L, sgn * sinus]);                  // sinus, down near the rib
+      const a = lobeAng(ta), ln = lobeLen(ta);
+      seq.push([ta * L + Math.cos(a) * ln, sgn * Math.sin(a) * ln]);   // lobe tip
+    }
+    return seq;
   };
-  ridge([[0, .06], [.18, .17], [.33, .07], [.5, .20], [.68, .09], [.85, .19], [1, .10]], '#4a3a6b');
-  ridge([[0, .02], [.22, .10], [.4, .03], [.58, .12], [.78, .04], [1, .08]], '#2a2347');
+
+  const pts = [...side(-1), [L, 0], ...side(1).reverse()];
+  g.beginPath();
+  g.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+    // A little outward bow, so a lobe edge is a leaf edge and not a blade.
+    g.quadraticCurveTo((x0 + x1) / 2 + (y1 - y0) * 0.16,
+                       (y0 + y1) / 2 - (x1 - x0) * 0.16, x1, y1);
+  }
+  g.closePath();
+  return { lobeLen, lobeAng };
+}
+
+function drawUluLeaf(g, cx, cy, L, W, ang, n, shade, lit, ink) {
+  g.save();
+  g.translate(cx, cy); g.rotate(ang);
+  g.lineJoin = 'round';
+
+  const { lobeLen, lobeAng } = uluLeafPath(g, L, W, n);
+  g.fillStyle = shade; g.fill();
+
+  if (lit) {
+    // Light from above, stated rather than shaded, the way a woodblock says it.
+    g.save(); g.clip();
+    g.fillStyle = lit;
+    g.fillRect(-L, -W * 2.4, L * 2.6, W * 2.4);
+    g.restore();
+  }
+
+  g.strokeStyle = ink; g.lineWidth = L * 0.013; g.lineCap = 'round';
+  uluLeafPath(g, L, W, n); g.stroke();
+
+  g.beginPath(); g.moveTo(L * 0.03, 0); g.lineTo(L * 0.97, 0); g.stroke();
+  g.lineWidth = L * 0.008;
+  for (let i = 0; i < n; i++) {
+    const ta = (i + 0.5) / n, a = lobeAng(ta), ln = lobeLen(ta) * 0.82;
+    for (const sgn of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(ta * L, 0);
+      g.lineTo(ta * L + Math.cos(a) * ln, sgn * Math.sin(a) * ln);
+      g.stroke();
+    }
+  }
+  g.restore();
+}
+
+function sampleImage() {
+  const W = 1400, H = 1750;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+
+  g.fillStyle = ULU.night; g.fillRect(0, 0, W, H);
+  // One pale disc behind everything: something to throw the leaves against,
+  // and a second flat background tone for the palette to find.
+  g.fillStyle = ULU.glow;
+  g.beginPath(); g.arc(W * 0.63, H * 0.32, W * 0.37, 0, Math.PI * 2); g.fill();
+
+  // Set back, in the darkest green, and kept to the top-left so the fruit
+  // has open sky to hang in.
+  drawUluLeaf(g, W * -0.16, H * 0.04, W * 0.68, W * 0.38, 0.56, 4, ULU.back, null, ULU.ink);
+
+  // A short branch stub rather than a pole across the picture.
+  g.strokeStyle = ULU.ink; g.lineCap = 'round';
+  g.lineWidth = W * 0.024;
+  g.beginPath();
+  g.moveTo(W * 1.04, H * 0.13);
+  g.quadraticCurveTo(W * 0.90, H * 0.16, W * 0.80, H * 0.215);
+  g.stroke();
+
+  const fruit = (cx, cy, r) => {
+    const ell = (rx, ry, dx, dy, fill) => {
+      g.beginPath(); g.ellipse(cx + dx, cy + dy, rx, ry, 0, 0, Math.PI * 2);
+      g.fillStyle = fill; g.fill();
+    };
+    // Form in three flat steps, and no pebbling: fine texture would shatter
+    // into regions nobody could paint.
+    ell(r, r * 1.14, 0, 0, ULU.shade);
+    ell(r * 0.88, r * 1.00, -r * 0.07, -r * 0.06, ULU.fruit);
+    ell(r * 0.44, r * 0.52, -r * 0.27, -r * 0.31, ULU.pale);
+    g.strokeStyle = ULU.ink; g.lineWidth = r * 0.075;
+    g.beginPath(); g.ellipse(cx, cy, r, r * 1.14, 0, 0, Math.PI * 2); g.stroke();
+  };
+
+  const stem = (x0, y0, x1, y1, lw) => {
+    g.strokeStyle = ULU.ink; g.lineWidth = lw; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(x0, y0);
+    g.quadraticCurveTo((x0 + x1) / 2, y0 + (y1 - y0) * 0.62, x1, y1);
+    g.stroke();
+  };
+  stem(W * 0.88, H * 0.185, W * 0.895, H * 0.225, W * 0.015);
+  stem(W * 0.82, H * 0.210, W * 0.700, H * 0.300, W * 0.016);
+  fruit(W * 0.895, H * 0.300, W * 0.108);
+  fruit(W * 0.700, H * 0.400, W * 0.163);
+
+  // Hero leaf, sweeping up out of the lower left into the light. Last, so it
+  // sits in front of everything, and aimed to pass under the fruit.
+  drawUluLeaf(g, W * -0.06, H * 1.04, W * 0.86, W * 0.48, -0.74, 4, ULU.shade, ULU.lit, ULU.ink);
+  // A smaller one closing the bottom-right corner.
+  drawUluLeaf(g, W * 1.12, H * 1.00, W * 0.56, W * 0.31, -2.42, 4, ULU.back, null, ULU.ink);
+
   return c;
 }
 

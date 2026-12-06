@@ -479,6 +479,12 @@ self.onmessage = (e) => {
     let seen = 0, cut = 0;
     const want = edges * 0.65;
     for (let b = 0; b < 256; b++) { seen += hist[b]; if (seen >= want) { cut = b; break; } }
+    /* Capped as well as adaptive. The percentile alone demotes 65% of edges
+       whatever the picture, so a graphic image whose every boundary is a big
+       colour jump came out drawn almost entirely in faint grey. Past roughly
+       20 in Lab two colours are plainly different and the line should be
+       heavy, however many of its neighbours are too. */
+    cut = Math.min(cut, 20);
 
     // Faint lines first, so a heavy one is never painted over by its neighbour.
     for (let i = 0; i < tw * th; i++) {

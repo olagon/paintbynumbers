@@ -247,6 +247,24 @@ point these at a real tag.
 
 ---
 
+## The sample
+
+The app opens on an ulu leaf and fruit, drawn rather than photographed. That
+is the point of it: everything learned from running real photographs through
+this says printed kits are cut from artwork that is already flat fields of
+color, and a photograph never is. So the sample is built the way such artwork
+is built — large flat planes, one hard light direction, eight well-separated
+colors and a key line around each shape. It holds up cut to six: **6 colors,
+19 regions**, and the preview is near enough indistinguishable from the
+original.
+
+It is also the honest demonstration of what this tool can and cannot do. A
+photograph of the same subject needs every step in the pipeline below and
+still gives you a hundred regions. Artwork drawn for the purpose gives you
+nineteen.
+
+---
+
 ## How it works
 
 1. Crop to the canvas aspect ratio, downscale for analysis (1400px in the CLI,

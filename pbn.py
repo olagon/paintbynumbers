@@ -238,7 +238,12 @@ def render(labels, palette, spots, out_size, line_width, style="flat"):
     np.maximum(strength[:, 1:], v, out=strength[:, 1:])
 
     edges = strength > 0
-    cut = np.percentile(strength[edges], 65) if edges.any() else 0.0
+    # Capped as well as adaptive. The percentile alone demotes 65% of edges
+    # whatever the picture, so a graphic image whose every boundary is a big
+    # color jump came out drawn almost entirely in faint grey. Past roughly 20
+    # in Lab two colors are plainly different and the line should be heavy,
+    # however many of its neighbours are too.
+    cut = min(np.percentile(strength[edges], 65), 20.0) if edges.any() else 0.0
     strong, weak = edges & (strength >= cut), edges & (strength < cut)
     if line_width > 1:
         strong = ndimage.binary_dilation(strong, np.ones((line_width, line_width), bool))
