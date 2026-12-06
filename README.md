@@ -37,6 +37,12 @@ You get five files in `out/`:
 | `*_palette.csv` | the same palette as data, for color-matching apps |
 | `*_matcher.pdf` | print it and mix paint directly against each swatch |
 
+The preview can be painted in a medium rather than flat fills — `--style oil`
+for brushed impasto, `dots` for pointillism on bare ground, `water` for a wash
+with pigment pooling at the rim of each shape. It only changes the preview:
+**the template is identical either way**, because the regions you paint are
+the same whichever medium you use. The web app has the same four as buttons.
+
 ### Install
 
 Needs Python 3.10+.
@@ -69,6 +75,8 @@ Check it works:
 | `--dpi N` | `150` | 150 for home printing, 300 for a print shop |
 | `--smooth N` | `3` | median radius; higher = less fiddly detail, try 5–7 for busy photos |
 | `--flatten N` | scales with preset | edge-preserving flatten passes; higher = broader, flatter colour areas |
+| `--style S` | `flat` | how the preview is painted: `flat`, `oil`, `dots` or `water` |
+| `--paper S` | `letter` | paper for the matcher sheet: `letter` or `a4` |
 | `--line-width N` | scales with dpi | outline thickness in pixels |
 | `-o DIR` | `out` | output folder |
 

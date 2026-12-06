@@ -214,7 +214,7 @@ def marks(labels: np.ndarray, k: int, min_area: int):
     return out
 
 
-def render(labels, palette, spots, out_size, line_width):
+def render(labels, palette, spots, out_size, line_width, style="flat"):
     """Upscale the label map to print size and draw the template + preview."""
     w, h = out_size
     big = np.asarray(Image.fromarray(labels.astype(np.uint8)).resize((w, h), Image.NEAREST))
@@ -258,7 +258,7 @@ def render(labels, palette, spots, out_size, line_width):
         draw.text((x * scale, y * scale), str(idx + 1), font=font(size),
                   fill=(90, 90, 90), anchor="mm")
 
-    preview = Image.fromarray(palette[big])
+    preview = stylize(big, palette, style)
     return template, preview
 
 
@@ -272,6 +272,101 @@ def legend(palette, size=110, cols=6):
         d.rectangle([x + 8, y + 8, x + size - 8, y + size - 34], fill=tuple(int(v) for v in c), outline="black")
         d.text((x + 10, y + size - 30), f"{i + 1}  #{c[0]:02X}{c[1]:02X}{c[2]:02X}", font=font(15), fill="black")
     return img
+
+
+def _vnoise(h: int, w: int, scale: float, seed: int) -> np.ndarray:
+    """Smooth value noise, bilinear-interpolated up from a coarse lattice.
+
+    Brush direction, paper grain and the creep of a wet edge all need a field
+    that varies gently across the picture rather than per-pixel static.
+    """
+    scale = max(1.0, scale)
+    rng = np.random.default_rng(seed)
+    lat = rng.random((int(h / scale) + 3, int(w / scale) + 3)).astype(np.float32)
+    ys = np.arange(h, dtype=np.float32) / scale
+    xs = np.arange(w, dtype=np.float32) / scale
+    y0, x0 = ys.astype(int), xs.astype(int)
+    v = ((ys - y0) ** 2 * (3 - 2 * (ys - y0)))[:, None]
+    u = ((xs - x0) ** 2 * (3 - 2 * (xs - x0)))[None, :]
+    a, b = lat[np.ix_(y0, x0)], lat[np.ix_(y0, x0 + 1)]
+    c, d = lat[np.ix_(y0 + 1, x0)], lat[np.ix_(y0 + 1, x0 + 1)]
+    return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v
+
+
+def stylize(big: np.ndarray, palette: np.ndarray, style: str) -> Image.Image:
+    """Paint the preview in a chosen medium.
+
+    Every style samples the same label map a different way. The template never
+    changes: the regions you paint are the same whichever medium you use.
+    """
+    h, w = big.shape
+    if style == "flat":
+        return Image.fromarray(palette[big])
+
+    sc = max(1.0, w / 900.0)          # keep the texture physical, not pixel-sized
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+
+    if style == "dots":
+        # Pointillism: colour arrives as separate marks on bare ground and the
+        # eye mixes them. Dots must overlap slightly - spaced apart they read
+        # as a damaged photograph, and vanish when the preview is scaled down.
+        out = np.empty((h, w, 3), np.uint8)
+        out[:] = (250, 248, 243)
+        step = max(4, int(round(8 * sc)))
+        rng = np.random.default_rng(5)
+        for gy in range(-1, h // step + 2):
+            for gx in range(-1, w // step + 2):
+                cy = gy * step + (rng.random() - 0.5) * step * 0.55
+                cx = gx * step + ((step / 2) if gy % 2 else 0) + (rng.random() - 0.5) * step * 0.55
+                r = step * (0.58 + 0.24 * rng.random())
+                iy, ix = int(round(cy)), int(round(cx))
+                if not (0 <= iy < h and 0 <= ix < w):
+                    continue
+                col = palette[big[iy, ix]]
+                y0, y1 = max(0, int(cy - r)), min(h, int(cy + r) + 1)
+                x0, x1 = max(0, int(cx - r)), min(w, int(cx + r) + 1)
+                if y0 >= y1 or x0 >= x1:
+                    continue
+                ry = np.arange(y0, y1, dtype=np.float32)[:, None] - cy
+                rx = np.arange(x0, x1, dtype=np.float32)[None, :] - cx
+                out[y0:y1, x0:x1][ry * ry + rx * rx <= r * r] = col
+        return Image.fromarray(out)
+
+    if style == "oil":
+        # Drag the sample along a slowly turning field, so the edge of a region
+        # picks up the direction of the brush that laid it down.
+        ang = _vnoise(h, w, 26 * sc, 7) * 2 * np.pi
+        amp = (2.6 + 2.6 * _vnoise(h, w, 11 * sc, 9)) * sc
+        sy = np.clip((yy + np.sin(ang) * amp).astype(int), 0, h - 1)
+        sx = np.clip((xx + np.cos(ang) * amp).astype(int), 0, w - 1)
+        rgb = palette[big[sy, sx]].astype(np.float32)
+        # Impasto: paint sits unevenly, so light catches it unevenly.
+        rgb *= (0.86 + 0.30 * _vnoise(h, w, 4.5 * sc, 3))[..., None]
+        return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8))
+
+    # watercolour - a wet edge creeps, and pigment pools at the rim as it dries
+    dx = (_vnoise(h, w, 34 * sc, 21) - 0.5) * 11 * sc + (_vnoise(h, w, 9 * sc, 25) - 0.5) * 3.5 * sc
+    dy = (_vnoise(h, w, 34 * sc, 23) - 0.5) * 11 * sc + (_vnoise(h, w, 9 * sc, 27) - 0.5) * 3.5 * sc
+    sy = np.clip((yy + dy).astype(int), 0, h - 1)
+    sx = np.clip((xx + dx).astype(int), 0, w - 1)
+    lab = big[sy, sx]
+    rgb = palette[lab].astype(np.float32)
+
+    # The pooled rim is the whole tell. Sample a near ring and a far one and
+    # let the darkening build where several directions agree there is an edge.
+    near = np.zeros((h, w), np.float32)
+    far = np.zeros((h, w), np.float32)
+    for ring, acc in ((2.5 * sc, near), (5.5 * sc, far)):
+        d = int(round(ring))
+        for ay, ax in ((d, 0), (-d, 0), (0, d), (0, -d)):
+            acc += lab != lab[np.clip(yy + ay, 0, h - 1).astype(int),
+                              np.clip(xx + ax, 0, w - 1).astype(int)]
+    dark = np.maximum(0.58, 1 - 0.105 * near - 0.045 * far)
+    grain = 0.94 + 0.12 * _vnoise(h, w, 2.2 * sc, 31)
+    rgb *= (dark * grain)[..., None]
+    # Washes are thin, but only just - lift a little toward the paper.
+    rgb = rgb * 0.94 + np.array([250, 248, 243], np.float32) * 0.06
+    return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8))
 
 
 def matcher(palette, dpi: int = 150, paper=(8.5, 11.0)):
@@ -361,6 +456,8 @@ def main(argv=None) -> int:
     p.add_argument("--size", default="11x14", help="canvas size in inches, e.g. 11x14")
     p.add_argument("--dpi", type=int, default=150, help="150 for home printing, 300 for a print shop")
     p.add_argument("--smooth", type=int, default=3, help="median filter radius; raise to simplify detail")
+    p.add_argument("--style", choices=("flat", "oil", "dots", "water"), default="flat",
+                   help="how the preview is painted; the template is the same either way")
     p.add_argument("--paper", choices=("letter", "a4"), default="letter",
                    help="paper size for the paint matcher sheet")
     p.add_argument("--flatten", type=int, default=None,
@@ -403,7 +500,8 @@ def main(argv=None) -> int:
 
     out_size = (round(in_w * a.dpi), round(in_h * a.dpi))
     line = a.line_width or max(1, round(a.dpi / 120))
-    template, preview = render(labels, palette, marks(labels, len(palette), min_area), out_size, line)
+    template, preview = render(labels, palette, marks(labels, len(palette), min_area),
+                               out_size, line, a.style)
 
     a.out.mkdir(parents=True, exist_ok=True)
     stem = a.photo.stem

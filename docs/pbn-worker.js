@@ -189,6 +189,22 @@ function kmeans(lab, n, k, iters, rng) {
   return c;
 }
 
+/* Smooth value noise. Brush direction, paper grain and the wobble of a wet
+   edge all need a field that varies gently across the picture rather than
+   per-pixel static, and one small hash is cheaper than shipping a library. */
+const hash2 = (x, y, s) => {
+  let n = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s, 1274126177);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+};
+const vnoise = (x, y, s) => {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi, s), b = hash2(xi + 1, yi, s);
+  const c = hash2(xi, yi + 1, s), d = hash2(xi + 1, yi + 1, s);
+  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+};
+
 function components(labels, w, h) {
   const comp = new Int32Array(w * h).fill(-1);
   const stack = new Int32Array(w * h);
@@ -320,7 +336,8 @@ function distanceToEdge(comp, w, h) {
 }
 
 self.onmessage = (e) => {
-  const { rgba, w, h, colors, minFrac, minThick, outW, outH, dispW, dispH, lineWidth, seed } = e.data;
+  const { rgba, w, h, colors, minFrac, minThick, outW, outH, dispW, dispH, lineWidth, seed,
+          style = 'flat' } = e.data;
   const n = w * h;
   const post = (stage) => self.postMessage({ stage });
 
@@ -482,13 +499,99 @@ self.onmessage = (e) => {
     return out;
   };
 
+  /* The preview answers "what will this look like painted", so it can show
+     more than flat fills. Each style is a different way of sampling the same
+     label map - no second pipeline, and the template never changes, because
+     the regions you paint are the same whichever medium you use. */
   const preview = new Uint8ClampedArray(outW * outH * 4);
   const fx = w / outW, fy = h / outH;
-  for (let y = 0; y < outH; y++) {
-    const row = Math.min(h - 1, (y * fy) | 0) * w;
-    for (let x = 0; x < outW; x++) {
-      const p = palette[labels[row + Math.min(w - 1, (x * fx) | 0)]], o = (y * outW + x) * 4;
-      preview[o] = p[0]; preview[o + 1] = p[1]; preview[o + 2] = p[2]; preview[o + 3] = 255;
+  const sc = outW / 900;                       // keep the texture physical, not pixel-sized
+  const at = (sx, sy) => labels[Math.min(h - 1, Math.max(0, sy | 0)) * w
+                              + Math.min(w - 1, Math.max(0, sx | 0))];
+  const put = (o, r, g, b) => {
+    preview[o] = r; preview[o + 1] = g; preview[o + 2] = b; preview[o + 3] = 255;
+  };
+
+  if (style === 'dots') {
+    /* Pointillism: colour arrives as separate marks on bare ground and the
+       eye mixes them. Dots sit on a staggered grid so they do not read as
+       rows, and each takes the colour under its own centre. */
+    const paper = [250, 248, 243];
+    for (let i = 0; i < outW * outH; i++) put(i * 4, paper[0], paper[1], paper[2]);
+    // Dots have to overlap slightly. Spaced apart they read as a damaged
+    // photograph rather than pointillism, and they disappear altogether once
+    // the preview is scaled down to fit the page.
+    const step = Math.max(4, Math.round(8 * sc));
+    const rows = Math.ceil(outH / step) + 2, cols = Math.ceil(outW / step) + 2;
+    for (let gy = -1; gy < rows; gy++) {
+      for (let gx = -1; gx < cols; gx++) {
+        const stagger = (gy & 1) ? step / 2 : 0;
+        const cx = gx * step + stagger + (vnoise(gx * 1.7, gy * 1.7, 11) - 0.5) * step * 0.55;
+        const cy = gy * step + (vnoise(gx * 1.7, gy * 1.7, 13) - 0.5) * step * 0.55;
+        const r = step * (0.58 + 0.24 * vnoise(gx * 2.3, gy * 2.3, 17));
+        const p = palette[at(cx * fx, cy * fy)];
+        const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(outW - 1, Math.ceil(cx + r));
+        const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(outH - 1, Math.ceil(cy + r));
+        const rr = r * r;
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+          const dx = x - cx, dy = y - cy;
+          if (dx * dx + dy * dy > rr) continue;
+          put((y * outW + x) * 4, p[0], p[1], p[2]);
+        }
+      }
+    }
+  } else {
+    const oil = style === 'oil', water = style === 'water';
+    for (let y = 0; y < outH; y++) {
+      for (let x = 0; x < outW; x++) {
+        let sx = x, sy = y;
+        if (oil) {
+          // Drag the sample along a slowly turning field: the edge of a
+          // region picks up the direction of the brush that laid it down.
+          const ang = vnoise(x / (26 * sc), y / (26 * sc), 7) * Math.PI * 2;
+          const amp = (2.6 + 2.6 * vnoise(x / (11 * sc), y / (11 * sc), 9)) * sc;
+          sx += Math.cos(ang) * amp; sy += Math.sin(ang) * amp;
+        } else if (water) {
+          // A wet edge creeps. Low amplitude, long wavelength.
+          sx += (vnoise(x / (34 * sc), y / (34 * sc), 21) - 0.5) * 11 * sc
+              + (vnoise(x / (9 * sc), y / (9 * sc), 25) - 0.5) * 3.5 * sc;
+          sy += (vnoise(x / (34 * sc), y / (34 * sc), 23) - 0.5) * 11 * sc
+              + (vnoise(x / (9 * sc), y / (9 * sc), 27) - 0.5) * 3.5 * sc;
+        }
+        const p = palette[at(sx * fx, sy * fy)];
+        let r = p[0], g = p[1], b = p[2];
+
+        if (oil) {
+          // Impasto: paint sits unevenly, so light catches it unevenly.
+          const k = 0.86 + 0.30 * vnoise(x / (4.5 * sc), y / (4.5 * sc), 3);
+          r *= k; g *= k; b *= k;
+        } else if (water) {
+          /* Two things make a wash read as watercolour: pigment pools at the
+             rim of each pool as it dries, and the paper shows through. */
+          /* The pooled rim is the whole tell. A first attempt darkened by 16%
+             on a single ring and the result just looked desaturated, not wet
+             - so sample a near ring and a far one, and let the darkening
+             build where several directions agree there is an edge. */
+          const c = at(sx * fx, sy * fy);
+          const d1 = 2.5 * sc, d2 = 5.5 * sc;
+          let near = 0, far = 0;
+          if (at((sx + d1) * fx, sy * fy) !== c) near++;
+          if (at((sx - d1) * fx, sy * fy) !== c) near++;
+          if (at(sx * fx, (sy + d1) * fy) !== c) near++;
+          if (at(sx * fx, (sy - d1) * fy) !== c) near++;
+          if (at((sx + d2) * fx, sy * fy) !== c) far++;
+          if (at((sx - d2) * fx, sy * fy) !== c) far++;
+          if (at(sx * fx, (sy + d2) * fy) !== c) far++;
+          if (at(sx * fx, (sy - d2) * fy) !== c) far++;
+          const dark = Math.max(0.58, 1 - 0.105 * near - 0.045 * far);
+          const grain = 0.94 + 0.12 * vnoise(x / (2.2 * sc), y / (2.2 * sc), 31);
+          // Washes are thin, but only just - lift a little toward the paper.
+          r = (r * dark * grain) * 0.94 + 250 * 0.06;
+          g = (g * dark * grain) * 0.94 + 248 * 0.06;
+          b = (b * dark * grain) * 0.94 + 243 * 0.06;
+        }
+        put((y * outW + x) * 4, r, g, b);
+      }
     }
   }
 

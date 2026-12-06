@@ -122,6 +122,31 @@ def test_smooth_labels_eases_contours():
     assert out[:, :25].sum() == 0 and (out[:, 35:] == 1).all(), "flat areas drifted"
 
 
+def test_styles_differ_but_keep_the_shapes():
+    """Each style repaints the same regions a different way. It must actually
+    change the picture, and must not quietly change what you paint."""
+    rng = np.random.default_rng(3)
+    labels = np.zeros((90, 120), np.int32)
+    labels[20:70, 30:90] = 1
+    labels[35:55, 45:75] = 2
+    palette = np.array([[40, 60, 120], [90, 160, 80], [230, 220, 190]], np.uint8)
+
+    outs = {st: np.asarray(pbn.stylize(labels, palette, st), np.int16)
+            for st in ("flat", "oil", "dots", "water")}
+    for st, a in outs.items():
+        assert a.shape == (90, 120, 3), (st, a.shape)
+
+    flat = outs["flat"]
+    for st in ("oil", "dots", "water"):
+        assert np.abs(outs[st] - flat).mean() > 1.0, f"{st} looks identical to flat"
+
+    # The middle of a big region keeps its colour: a style textures a shape,
+    # it does not move it somewhere else.
+    for st in ("oil", "water"):
+        mid = outs[st][44, 59]
+        assert np.abs(mid - palette[2].astype(np.int16)).max() < 70, (st, mid)
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

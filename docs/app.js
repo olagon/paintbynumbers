@@ -114,6 +114,7 @@ function run() {
   const colors = +$('colors').value;
   const minFrac = MIN_FRAC[+$('detail').value - 1];
   const minThick = MIN_THICK[+$('detail').value - 1] * ANALYSIS / 1000;
+  const style = ($('style').querySelector('[aria-pressed="true"]') || {}).dataset?.s || 'flat';
 
   const img = prepare(source, inW / inH);
 
@@ -134,7 +135,7 @@ function run() {
     rgba: img.data, w: img.width, h: img.height,
     colors, minFrac, minThick,
     outW: Math.round(inW * DPI), outH: Math.round(inH * DPI),
-    dispW, dispH, lineWidth: 2, seed: 1,
+    dispW, dispH, lineWidth: 2, seed: 1, style,
   }, [img.data.buffer]);
 }
 
@@ -230,6 +231,15 @@ $('colors').oninput = () => { $('colorsVal').textContent = $('colors').value; sc
 $('detail').oninput = () => { $('detailVal').textContent = DETAIL_NAME[+$('detail').value - 1]; schedule(); };
 $('size').onchange = schedule;
 $('dlMatch').onclick = () => window.print();
+/* Style only changes how the preview is painted, never the template - the
+   regions you paint are the same whichever medium you use. It still goes
+   through a full run, same as every other control on this panel. */
+$('style').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  [...$('style').children].forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  schedule();
+};
 
 $('preset').onclick = (e) => {
   const b = e.target.closest('button');
