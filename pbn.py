@@ -341,14 +341,14 @@ def stylize(big: np.ndarray, palette: np.ndarray, style: str) -> Image.Image:
         # gradient of that field onto the nearest band. The grid supplies the
         # spacing along the row, the snap supplies the row.
         #
-        # The ground is dark because that is the only ground this survives on.
-        # Dots with canvas showing between them lift a light preview roughly a
-        # fifth brighter than the flat one once it is scaled down to fit the
-        # page - measured, and the washed-out result was the first version of
-        # this style. Fattening the dots until they close the gaps fixes the
-        # brightness but loses the rows. Dot painters work on black for the
-        # same reason.
-        canvas = np.array([24, 22, 28], np.float32)
+        # The ground is bare paper, which is what dot work on paper sits on.
+        # It does read lighter than the flat preview of the same picture -
+        # measured on a photograph at thumbnail size, mean luma 181 against
+        # 141 - but that is not an error here: paper between the dots is
+        # paper you never paint, so the finished piece is lighter too. Do not
+        # "fix" it by fattening the dots until they close the gaps; the gaps
+        # are what make the rows visible, and without them this is a blur.
+        canvas = np.array([250, 248, 243], np.float32)
         out = np.empty((h, w, 3), np.float32)
         out[:] = canvas
         step = max(4, int(round(8 * sc)))

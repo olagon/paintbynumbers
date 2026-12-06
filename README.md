@@ -44,10 +44,10 @@ is identical either way**, because the regions you paint are the same
 whichever medium you use. The web app has the same four as buttons.
 
 `dots` lays its rows along the contours of each shape rather than on a grid,
-which is what makes a dot painting read as carved rather than printed, and it
-shows them on a dark canvas — dots need ground between them to read as dots,
-and a light ground with gaps comes out about a fifth brighter than the
-painting will be. Dot painters work on black for the same reason.
+which is what makes a dot painting read as carved rather than printed. Dots
+need bare ground between them or they stop being dots, so the preview comes
+out lighter than the flat one — paper between the dots is paper you never
+paint, and the finished piece is lighter too.
 
 ### Install
 

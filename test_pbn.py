@@ -160,10 +160,11 @@ def test_dots_follow_the_contours():
     lab = np.zeros((300, 300), np.int32)
     yy, xx = np.mgrid[0:300, 0:300]
     lab[(yy - 150) ** 2 + (xx - 150) ** 2 < 110 * 110] = 1
-    palette = np.array([[240, 240, 240], [40, 90, 160]], np.uint8)
+    # Both colours well clear of bare paper, so "painted" is unambiguous.
+    palette = np.array([[200, 120, 60], [40, 90, 160]], np.uint8)
     im = np.asarray(pbn.stylize(lab, palette, "dots")).astype(int)
 
-    painted = np.abs(im - np.array([24, 22, 28])).sum(2) > 24
+    painted = np.abs(im - np.array([250, 248, 243])).sum(2) > 24
     dist = pbn._contours(lab)[0]
     inside = lab == 1
 

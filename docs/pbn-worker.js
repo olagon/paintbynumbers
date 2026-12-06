@@ -528,13 +528,14 @@ self.onmessage = (e) => {
        of that field onto the nearest band gives the row. The grid supplies
        the spacing along it.
 
-       The ground is dark because that is the only ground this survives on.
-       Dots with canvas showing between them lift a light preview about a
-       fifth brighter than the flat one once it is scaled down to fit the
-       page - measured, and that washed-out version was the first try here.
-       Fattening the dots until they close the gaps fixes the brightness and
-       loses the rows. Dot painters work on black for the same reason. */
-    const canvas = [24, 22, 28];
+       The ground is bare paper, which is what dot work on paper sits on. It
+       does read lighter than the flat preview of the same picture - measured
+       on a photograph at thumbnail size, mean luma 181 against 141 - but
+       that is not an error here: paper between the dots is paper you never
+       paint, so the finished piece is lighter too. Do not "fix" it by
+       fattening the dots until they close the gaps; the gaps are what make
+       the rows visible, and without them this is a blur. */
+    const canvas = [250, 248, 243];
     for (let i = 0; i < outW * outH; i++) put(i * 4, canvas[0], canvas[1], canvas[2]);
     const step = Math.max(4, Math.round(8 * sc));
     const li = (px, py) => Math.min(h - 1, Math.max(0, (py * fy) | 0)) * w
