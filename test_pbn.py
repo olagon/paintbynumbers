@@ -147,6 +147,38 @@ def test_styles_differ_but_keep_the_shapes():
         assert np.abs(mid - palette[2].astype(np.int16)).max() < 70, (st, mid)
 
 
+def test_dots_follow_the_contours():
+    """The dot style must lay its rows along the shape, not on a grid.
+
+    Measured on a disc: with the contour snap the period-8 component of the
+    radial coverage profile holds 0.145 of the spectrum; with the snap
+    disabled it holds 0.013. Anything above about 0.07 can only come from
+    rows that know where the edge is. The second check keeps the ground
+    visible - dots fattened until they close the gaps score just as well on
+    banding and stop looking like dots.
+    """
+    lab = np.zeros((300, 300), np.int32)
+    yy, xx = np.mgrid[0:300, 0:300]
+    lab[(yy - 150) ** 2 + (xx - 150) ** 2 < 110 * 110] = 1
+    palette = np.array([[240, 240, 240], [40, 90, 160]], np.uint8)
+    im = np.asarray(pbn.stylize(lab, palette, "dots")).astype(int)
+
+    painted = np.abs(im - np.array([24, 22, 28])).sum(2) > 24
+    dist = pbn._contours(lab)[0]
+    inside = lab == 1
+
+    prof = [painted[inside & (np.abs(dist - k) < 0.5)].mean()
+            for k in range(4, 96)
+            if (inside & (np.abs(dist - k) < 0.5)).sum() > 40]
+    prof = np.array(prof) - np.mean(prof)
+    power = np.abs(np.fft.rfft(prof))
+    share = power[round(len(prof) / 8.0)] / power[1:].sum()
+    assert share > 0.07, f"rows are not following the contour: {share:.3f}"
+
+    cover = painted[inside].mean()
+    assert 0.5 < cover < 0.9, f"ground should show between the dots, cover {cover:.2f}"
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

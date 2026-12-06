@@ -519,30 +519,63 @@ self.onmessage = (e) => {
   };
 
   if (style === 'dots') {
-    /* Pointillism: colour arrives as separate marks on bare ground and the
-       eye mixes them. Dots sit on a staggered grid so they do not read as
-       rows, and each takes the colour under its own centre. */
-    const paper = [250, 248, 243];
-    for (let i = 0; i < outW * outH; i++) put(i * 4, paper[0], paper[1], paper[2]);
-    // Dots have to overlap slightly. Spaced apart they read as a damaged
-    // photograph rather than pointillism, and they disappear altogether once
-    // the preview is scaled down to fit the page.
+    /* Dot art, not pointillism.
+
+       What makes a dot painting read as carved rather than printed is that
+       the rows curve to follow the shape they fill. That comes for free from
+       a field we already have: distanceToEdge runs its iso-lines parallel to
+       every contour in the picture, so snapping each dot along the gradient
+       of that field onto the nearest band gives the row. The grid supplies
+       the spacing along it.
+
+       The ground is dark because that is the only ground this survives on.
+       Dots with canvas showing between them lift a light preview about a
+       fifth brighter than the flat one once it is scaled down to fit the
+       page - measured, and that washed-out version was the first try here.
+       Fattening the dots until they close the gaps fixes the brightness and
+       loses the rows. Dot painters work on black for the same reason. */
+    const canvas = [24, 22, 28];
+    for (let i = 0; i < outW * outH; i++) put(i * 4, canvas[0], canvas[1], canvas[2]);
     const step = Math.max(4, Math.round(8 * sc));
+    const li = (px, py) => Math.min(h - 1, Math.max(0, (py * fy) | 0)) * w
+                         + Math.min(w - 1, Math.max(0, (px * fx) | 0));
     const rows = Math.ceil(outH / step) + 2, cols = Math.ceil(outW / step) + 2;
     for (let gy = -1; gy < rows; gy++) {
       for (let gx = -1; gx < cols; gx++) {
         const stagger = (gy & 1) ? step / 2 : 0;
-        const cx = gx * step + stagger + (vnoise(gx * 1.7, gy * 1.7, 11) - 0.5) * step * 0.55;
-        const cy = gy * step + (vnoise(gx * 1.7, gy * 1.7, 13) - 0.5) * step * 0.55;
-        const r = step * (0.58 + 0.24 * vnoise(gx * 2.3, gy * 2.3, 17));
-        const p = palette[at(cx * fx, cy * fy)];
-        const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(outW - 1, Math.ceil(cx + r));
-        const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(outH - 1, Math.ceil(cy + r));
-        const rr = r * r;
+        let cx = gx * step + stagger + (hash2(gx, gy, 11) - 0.5) * step * 0.30;
+        let cy = gy * step + (hash2(gx, gy, 13) - 0.5) * step * 0.30;
+        let k = li(cx, cy);
+        // dist is in analysis pixels; the preview may be a different size.
+        const dd = dist[k] / fx;
+        const move = (Math.floor(dd / step) + 0.5) * step - dd;
+        if (Math.abs(move) < step) {            // a longer throw is a gradient
+          const lx = k % w, ly = (k / w) | 0;   // we cannot trust; leave it put
+          let ux = dist[ly * w + Math.min(w - 1, lx + 1)] - dist[ly * w + Math.max(0, lx - 1)];
+          let uy = dist[Math.min(h - 1, ly + 1) * w + lx] - dist[Math.max(0, ly - 1) * w + lx];
+          const m = Math.hypot(ux, uy) || 1;
+          cx += (ux / m) * move; cy += (uy / m) * move;
+          k = li(cx, cy);
+        }
+        // Vary the size, and keep a dot from spilling over the edge of a
+        // narrow region: near a boundary the dots crowd and shrink.
+        const r = Math.min(step * (0.34 + 0.22 * hash2(gx, gy, 17)),
+                           Math.max(1.4, (dist[k] / fx) * 1.1));
+        const p = palette[labels[k]];
+        const tint = 0.87 + 0.26 * hash2(gx, gy, 19);
+        const cr = p[0] * tint, cg = p[1] * tint, cb = p[2] * tint;
+        const x0 = Math.max(0, Math.floor(cx - r - 1)), x1 = Math.min(outW - 1, Math.ceil(cx + r + 1));
+        const y0 = Math.max(0, Math.floor(cy - r - 1)), y1 = Math.min(outH - 1, Math.ceil(cy + r + 1));
         for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-          const dx = x - cx, dy = y - cy;
-          if (dx * dx + dy * dy > rr) continue;
-          put((y * outW + x) * 4, p[0], p[1], p[2]);
+          const ddx = x - cx, ddy = y - cy;
+          // Coverage, not a hard test: at this size a hard circle is a visible
+          // little square and the rows stop reading as rows.
+          const a = Math.min(1, Math.max(0, r + 0.5 - Math.sqrt(ddx * ddx + ddy * ddy)));
+          if (a <= 0) continue;
+          const o = (y * outW + x) * 4;
+          put(o, preview[o] * (1 - a) + cr * a,
+                 preview[o + 1] * (1 - a) + cg * a,
+                 preview[o + 2] * (1 - a) + cb * a);
         }
       }
     }

@@ -298,6 +298,26 @@ def _vnoise(h: int, w: int, scale: float, seed: int) -> np.ndarray:
     return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v
 
 
+def _contours(big: np.ndarray):
+    """Distance to the nearest pixel of another colour, and its direction.
+
+    The iso-lines of this field run parallel to every contour in the picture,
+    which is what the dot style needs to lay its rows along.
+    """
+    e = np.zeros(big.shape, bool)
+    e[:, :-1] |= big[:, :-1] != big[:, 1:]
+    e[:, 1:] |= big[:, :-1] != big[:, 1:]
+    e[:-1] |= big[:-1] != big[1:]
+    e[1:] |= big[:-1] != big[1:]
+    e[0] = e[-1] = True
+    e[:, 0] = e[:, -1] = True
+    d = ndimage.distance_transform_edt(~e).astype(np.float32)
+    gy, gx = np.gradient(d)
+    m = np.hypot(gy, gx)
+    m[m == 0] = 1.0
+    return d, gy / m, gx / m
+
+
 def stylize(big: np.ndarray, palette: np.ndarray, style: str) -> Image.Image:
     """Paint the preview in a chosen medium.
 
@@ -312,30 +332,61 @@ def stylize(big: np.ndarray, palette: np.ndarray, style: str) -> Image.Image:
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
 
     if style == "dots":
-        # Pointillism: colour arrives as separate marks on bare ground and the
-        # eye mixes them. Dots must overlap slightly - spaced apart they read
-        # as a damaged photograph, and vanish when the preview is scaled down.
-        out = np.empty((h, w, 3), np.uint8)
-        out[:] = (250, 248, 243)
+        # Dot art, not pointillism.
+        #
+        # The thing that makes a dot painting read as carved rather than
+        # printed is that the rows curve to follow the shape they fill. Getting
+        # that for free: the distance-to-the-nearest-other-colour field already
+        # has iso-lines parallel to every contour, so snap each dot along the
+        # gradient of that field onto the nearest band. The grid supplies the
+        # spacing along the row, the snap supplies the row.
+        #
+        # The ground is dark because that is the only ground this survives on.
+        # Dots with canvas showing between them lift a light preview roughly a
+        # fifth brighter than the flat one once it is scaled down to fit the
+        # page - measured, and the washed-out result was the first version of
+        # this style. Fattening the dots until they close the gaps fixes the
+        # brightness but loses the rows. Dot painters work on black for the
+        # same reason.
+        canvas = np.array([24, 22, 28], np.float32)
+        out = np.empty((h, w, 3), np.float32)
+        out[:] = canvas
         step = max(4, int(round(8 * sc)))
+        dist, gy_f, gx_f = _contours(big)
         rng = np.random.default_rng(5)
-        for gy in range(-1, h // step + 2):
-            for gx in range(-1, w // step + 2):
-                cy = gy * step + (rng.random() - 0.5) * step * 0.55
-                cx = gx * step + ((step / 2) if gy % 2 else 0) + (rng.random() - 0.5) * step * 0.55
-                r = step * (0.58 + 0.24 * rng.random())
+        for row in range(-1, h // step + 2):
+            for col in range(-1, w // step + 2):
+                cy = row * step + (rng.random() - 0.5) * step * 0.30
+                cx = (col * step + ((step / 2) if row % 2 else 0)
+                      + (rng.random() - 0.5) * step * 0.30)
                 iy, ix = int(round(cy)), int(round(cx))
                 if not (0 <= iy < h and 0 <= ix < w):
                     continue
-                col = palette[big[iy, ix]]
-                y0, y1 = max(0, int(cy - r)), min(h, int(cy + r) + 1)
-                x0, x1 = max(0, int(cx - r)), min(w, int(cx + r) + 1)
+                move = (np.floor(dist[iy, ix] / step) + 0.5) * step - dist[iy, ix]
+                if abs(move) < step:                      # a longer throw is a
+                    cy += gy_f[iy, ix] * move             # gradient we cannot
+                    cx += gx_f[iy, ix] * move             # trust; leave it put
+                    iy, ix = int(round(cy)), int(round(cx))
+                    if not (0 <= iy < h and 0 <= ix < w):
+                        continue
+                # Vary the size, and keep a dot from spilling over the edge of
+                # a narrow region: near a boundary the dots crowd and shrink.
+                r = min(step * (0.34 + 0.22 * rng.random()),
+                        max(1.4, dist[iy, ix] * 1.1))
+                col_rgb = np.clip(palette[big[iy, ix]].astype(np.float32)
+                                  * (0.87 + 0.26 * rng.random()), 0, 255)
+                y0, y1 = max(0, int(cy - r - 1)), min(h, int(cy + r) + 2)
+                x0, x1 = max(0, int(cx - r - 1)), min(w, int(cx + r) + 2)
                 if y0 >= y1 or x0 >= x1:
                     continue
                 ry = np.arange(y0, y1, dtype=np.float32)[:, None] - cy
                 rx = np.arange(x0, x1, dtype=np.float32)[None, :] - cx
-                out[y0:y1, x0:x1][ry * ry + rx * rx <= r * r] = col
-        return Image.fromarray(out)
+                # Coverage, not a hard test: at this size a hard circle is a
+                # visible little square and the rows stop reading as rows.
+                a = np.clip(r + 0.5 - np.sqrt(ry * ry + rx * rx), 0, 1)[..., None]
+                patch = out[y0:y1, x0:x1]
+                out[y0:y1, x0:x1] = patch * (1 - a) + col_rgb * a
+        return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
 
     if style == "oil":
         # Drag the sample along a slowly turning field, so the edge of a region

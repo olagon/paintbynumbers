@@ -38,10 +38,16 @@ You get five files in `out/`:
 | `*_matcher.pdf` | print it and mix paint directly against each swatch |
 
 The preview can be painted in a medium rather than flat fills — `--style oil`
-for brushed impasto, `dots` for pointillism on bare ground, `water` for a wash
-with pigment pooling at the rim of each shape. It only changes the preview:
-**the template is identical either way**, because the regions you paint are
-the same whichever medium you use. The web app has the same four as buttons.
+for brushed impasto, `dots` for dot art, `water` for a wash with pigment
+pooling at the rim of each shape. It only changes the preview: **the template
+is identical either way**, because the regions you paint are the same
+whichever medium you use. The web app has the same four as buttons.
+
+`dots` lays its rows along the contours of each shape rather than on a grid,
+which is what makes a dot painting read as carved rather than printed, and it
+shows them on a dark canvas — dots need ground between them to read as dots,
+and a light ground with gaps comes out about a fifth brighter than the
+painting will be. Dot painters work on black for the same reason.
 
 ### Install
 
